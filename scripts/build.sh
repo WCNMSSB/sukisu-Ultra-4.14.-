@@ -175,9 +175,11 @@ build_kernel() {
 	make -j"$(nproc --all)" CC=clang $args "${KERNEL_CONFIG}" \
 		|| die "defconfig generation failed"
 
-	info "make ${args}"
+	info "make ${args} V=1 (verbose compile diagnostics)"
+	# V=1 exposes the exact VDSO assembler command and selected assembler.
+	# Keep this on the compile pass only; defconfig output remains concise.
 	# shellcheck disable=SC2086
-	make -j"$(nproc --all)" CC="$cc" $args \
+	make -j"$(nproc --all)" CC="$cc" V=1 $args \
 		|| die "kernel build failed"
 
 	endgroup
