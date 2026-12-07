@@ -103,9 +103,28 @@ make_args() {
 	fi
 }
 
+# Linux 4.19 vendor trees often force Clang to use an external GNU assembler.
+# Keep the matching AOSP cross-binutils on PATH; otherwise Clang can fall back
+# to the host x86_64 /usr/bin/as and reject ARM64-only flags such as -EL.
+# The target triple must match the AOSP GCC prefix used by this profile.
+fix_host_dtc_yylloc() {
+	local lexer="${KERNEL_DIR}/scripts/dtc/dtc-lexer.l"
+	[ -f "$lexer" ] || return 0
+	if grep -qE '^[[:space:]]*YYLTYPE[[:space:]]+yylloc;[[:space:]]*$' "$lexer"; then
+		sed -i -E '/^[[:space:]]*YYLTYPE[[:space:]]+yylloc;[[:space:]]*$/d' "$lexer"
+		ok "removed duplicate YYLTYPE yylloc definition from scripts/dtc/dtc-lexer.l"
+	fi
+}
+
 build_kernel() {
 	group "Building kernel"
-	export PATH="${CLANG_PATH:-}:${PATH}"
+	export PATH="${CLANG_PATH:-}:${WORKSPACE}/gcc-64/bin:${WORKSPACE}/gcc-32/bin:${PATH}"
+	fix_host_dtc_yylloc
+	if [ -x "${WORKSPACE}/gcc-64/bin/aarch64-linux-android-as" ]; then
+		info "ARM64 GNU assembler: ${WORKSPACE}/gcc-64/bin/aarch64-linux-android-as"
+	else
+		warn "AOSP ARM64 assembler not found at ${WORKSPACE}/gcc-64/bin/aarch64-linux-android-as"
+	fi
 	export KBUILD_BUILD_HOST=${KBUILD_BUILD_HOST:-Github-Action}
 	export KBUILD_BUILD_USER=${KBUILD_BUILD_USER:-kernelsu-action}
 
