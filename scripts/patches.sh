@@ -80,10 +80,69 @@ susfs_apply() {
 	[ -n "$kernel_patch" ] && [ -f "$kernel_patch" ] \
 		|| die "no 50_add_susfs_in_*.patch found in ${kp}"
 
-	( cd "$KERNEL_DIR" && apply_patch "$kernel_patch" 1 ) \
-		|| die "the SUSFS kernel patch did not apply cleanly.
-       This usually means SUSFS_BRANCH does not match your kernel. Detected
-       kernel ${kver}, used branch '${branch}'."
+	# The upstream 4.19 patch's mount.h/sched.h hunks assume Android KABI
+	# reserve slots. Neo3's 4.19.81 tree has neither those macros nor reserve
+	# fields, so apply the remaining upstream patch and add the two state fields
+	# at the equivalent non-KABI locations in vfsmount and task_struct.
+	local patch_to_apply="$kernel_patch"
+	if [ -f "${KERNEL_DIR}/include/linux/mount.h" ] &&
+	   [ -f "${KERNEL_DIR}/include/linux/sched.h" ] &&
+	   ! grep -q 'ANDROID_KABI_RESERVE' "${KERNEL_DIR}/include/linux/mount.h" &&
+	   ! grep -q 'ANDROID_KABI_RESERVE' "${KERNEL_DIR}/include/linux/sched.h"; then
+		patch_to_apply="${WORKSPACE}/50_add_susfs_in_${branch}_no-kabi.patch"
+		python3 - "$kernel_patch" "$patch_to_apply" <<'PYBLOCK'
+from pathlib import Path
+import re, sys
+src, dst = map(Path, sys.argv[1:])
+text = src.read_text()
+blocks = re.split(r'(?=^diff --git )', text, flags=re.M)
+kept = []
+for block in blocks:
+    if re.search(r'^diff --git a/include/linux/(?:mount|sched)\.h b/include/linux/(?:mount|sched)\.h$', block, re.M):
+        continue
+    kept.append(block)
+dst.write_text(''.join(kept))
+print(f"Created non-KABI SUSFS patch: {dst}")
+PYBLOCK
+	fi
+
+	( cd "$KERNEL_DIR" && apply_patch "$patch_to_apply" 1 ) \
+		|| die "the SUSFS kernel patch did not apply cleanly. Check the [patch-debug] Hunk details above; detected kernel ${kver}, branch '${branch}'."
+
+	# Add the fields from the two omitted Android-KABI hunks. This is guarded
+	# and idempotent, so rerunning a build cannot duplicate struct members.
+	if [ "$patch_to_apply" != "$kernel_patch" ]; then
+		python3 - "${KERNEL_DIR}" <<'PYBLOCK'
+from pathlib import Path
+import re, sys
+root = Path(sys.argv[1])
+
+mount = root / 'include/linux/mount.h'
+text = mount.read_text()
+if 'susfs_mnt_id_backup' not in text:
+    pattern = re.compile(r'(struct vfsmount\s*\{[\s\S]*?)(\tvoid \*data;)')
+    match = pattern.search(text)
+    if not match:
+        raise SystemExit('SUSFS Neo3 adaptation: vfsmount data member anchor not found')
+    addition = '#ifdef CONFIG_KSU_SUSFS\n\tu64 susfs_mnt_id_backup;\n#endif\n'
+    text = text[:match.start(2)] + addition + text[match.start(2):]
+    mount.write_text(text)
+
+sched = root / 'include/linux/sched.h'
+text = sched.read_text()
+if 'susfs_task_state' not in text or 'susfs_last_fake_mnt_id' not in text:
+    marker = '\trandomized_struct_fields_end'
+    if marker not in text:
+        raise SystemExit('SUSFS Neo3 adaptation: randomized_struct_fields_end anchor not found')
+    fields = ('#ifdef CONFIG_KSU_SUSFS\n'
+              '\tu64 susfs_task_state;\n'
+              '\tu64 susfs_last_fake_mnt_id;\n'
+              '#endif\n')
+    text = text.replace(marker, fields + marker, 1)
+    sched.write_text(text)
+print('Applied non-KABI SUSFS fields to vfsmount and task_struct')
+PYBLOCK
+	fi
 
 	# 3. Patch the KernelSU side -- but only when the variant does not already
 	#    ship SUSFS support. SukiSU-Ultra's 'builtin' branch, for instance,

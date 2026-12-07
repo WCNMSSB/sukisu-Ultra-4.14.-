@@ -222,7 +222,12 @@ apply_patch() {
 		warn "$(basename "$patch") applied with fuzz; verify the result"
 		return 0
 	fi
-	warn "failed to apply $(basename "$patch")"
+	warn "failed to apply $(basename "$patch"); printing rejected file/hunk details"
+	# The earlier checks intentionally suppress output. Re-run a dry-run without
+	# --silent so GitHub Actions shows the exact file and Hunk number. This is
+	# still a dry-run: it does not modify the kernel tree.
+	printf '[patch-debug] diagnostic dry-run: %s (strip=%s)\n' "$(basename "$patch")" "$strip" >&2
+	patch -p"$strip" --dry-run --force --verbose <"$patch" || true
 	return 1
 }
 
