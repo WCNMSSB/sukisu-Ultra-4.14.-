@@ -1,0 +1,19 @@
+PICO Neo 3 build fixes (2026-12-07)
+
+Based on the latest Actions log, two host/build-tool failures were addressed:
+
+1. ARM64 external assembler selection: the profile used CLANG_TRIPLE=aarch64-linux-gnu-
+   while the downloaded AOSP binutils prefix is aarch64-linux-android-. The profile
+   now uses the matching Android triple, and scripts/build.sh prepends the downloaded
+   GCC bin directories to PATH so Clang can locate the matching ARM64 assembler.
+
+2. Legacy DTC duplicate yylloc: scripts/build.sh removes the redundant
+   `YYLTYPE yylloc;` definition from scripts/dtc/dtc-lexer.l before compiling. This
+   is the upstream Linux fix for the duplicate-symbol failure with modern host GCC.
+
+SukiSU-Ultra builtin, SUSFS, KPM, kernel source, defconfig and boot image URL are
+otherwise retained from the Neo 3 adapted profile.
+
+Validation performed: bash -n scripts/build.sh; archive/config consistency checks.
+Not performed: a full GitHub Actions build. The next run must confirm that the
+ARM64 assembler is selected and that the build advances beyond DTC.
