@@ -120,10 +120,29 @@ build_kernel() {
 	group "Building kernel"
 	export PATH="${CLANG_PATH:-}:${WORKSPACE}/gcc-64/bin:${WORKSPACE}/gcc-32/bin:${PATH}"
 	fix_host_dtc_yylloc
-	if [ -x "${WORKSPACE}/gcc-64/bin/aarch64-linux-android-as" ]; then
-		info "ARM64 GNU assembler: ${WORKSPACE}/gcc-64/bin/aarch64-linux-android-as"
+
+	# This profile uses CLANG_TRIPLE=aarch64-linux-gnu- while its bundled
+	# AOSP binutils are named aarch64-linux-android-*. Clang may search for
+	# aarch64-linux-gnu-as when using an external assembler; without this
+	# alias it can fall back to the host x86_64 /usr/bin/as.
+	local arm64_bin="${WORKSPACE}/gcc-64/bin"
+	local android_as="${arm64_bin}/aarch64-linux-android-as"
+	local gnu_as="${arm64_bin}/aarch64-linux-gnu-as"
+	if [ -x "$android_as" ]; then
+		# Create a missing alias, or refresh only a symlink we created earlier.
+		# Never overwrite a real assembler supplied by the toolchain.
+		if [ ! -e "$gnu_as" ] && [ ! -L "$gnu_as" ]; then
+			ln -s "$android_as" "$gnu_as"
+		elif [ -L "$gnu_as" ]; then
+			ln -sfn "$android_as" "$gnu_as"
+		fi
+		if [ -x "$gnu_as" ]; then
+			info "ARM64 GNU assembler: $(command -v aarch64-linux-gnu-as) -> $(readlink -f "$gnu_as")"
+		else
+			warn "ARM64 GNU assembler alias unavailable: $gnu_as"
+		fi
 	else
-		warn "AOSP ARM64 assembler not found at ${WORKSPACE}/gcc-64/bin/aarch64-linux-android-as"
+		warn "AOSP ARM64 assembler not found at $android_as"
 	fi
 	export KBUILD_BUILD_HOST=${KBUILD_BUILD_HOST:-Github-Action}
 	export KBUILD_BUILD_USER=${KBUILD_BUILD_USER:-kernelsu-action}
