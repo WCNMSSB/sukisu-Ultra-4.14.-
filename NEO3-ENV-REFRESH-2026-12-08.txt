@@ -1,0 +1,39 @@
+PICO Neo 3 build environment refresh (2026-12-08)
+================================================
+
+Kernel source:
+  https://github.com/WCNMSSB/WCNMSSBKernel-neo3
+  branch: main
+
+Host:
+  GitHub Actions ubuntu-22.04
+
+Compiler:
+  Official LLVM release: llvmorg-14.0.6
+  Clang: 14.0.6
+  LLD: 14.0.6
+  Downloaded by scripts/toolchain.sh into the workflow workspace.
+  The runner's apt clang/lld packages are deliberately not installed or used.
+  Version checks are strict; a mismatch stops the build.
+
+Assembler / cross tools:
+  AS=clang-14 (integrated assembler)
+  LD=ld.lld-14
+  CLANG_TRIPLE=aarch64-linux-gnu-
+  AOSP GCC 4.9 ARM64 and ARM32 binutils remain enabled.
+
+Kernel profile:
+  ARCH=arm64
+  KERNEL_CONFIG=vendor/kona_defconfig
+  KERNEL_IMAGE_NAME=Image
+  KSU_VARIANT=sukisu-ultra
+  KSU_REF=builtin
+  KSU_HOOK_MODE=manual
+  ENABLE_SUSFS=true
+  ENABLE_KPM=false for initial reproducibility
+
+Important:
+  This is a configuration refresh, not a successful full kernel-build claim.
+  The target GitHub repository's branch and compatibility still need to be
+  confirmed by the next GitHub Actions run. The build has not been executed
+  in this environment.

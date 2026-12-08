@@ -93,21 +93,13 @@
 
 ## 工具链
 
-AOSP 的 clang 预编译仓库有个陷阱：每个 `kernel-build` 分支都会列出**所有**版本目录，但其中只有一两个真的有工具链，其余是空占位符——而空目录生成的 tar 包能以 HTTP 200 正常下载，只是解开后是空的。所以版本写错不会 404，只会在几十分钟后报 `clang: not found`。
+PICO Neo 3（Linux 4.19）配置固定使用 LLVM **14.0.6**，不使用 GitHub Actions runner 自带的 Ubuntu `clang-14` / `lld-14` 包。原因是 Ubuntu 22.04 仓库中的 Clang 14 版本可能是 14.0.0，与要求的 14.0.6 不一致。
 
-已验证可用的组合（2026-07）：
+`config-neo3.env` 会从 LLVM 官方 `llvmorg-14.0.6` Release 下载完整的 `clang+llvm` Linux x86_64 归档，解压后检查 Clang 与 LLD 的版本必须均为 `14.0.6`，再创建 `clang-14`、`clang++-14`、`ld.lld-14` 命令链接。版本不符会立即终止，不会静默回退到系统编译器。
 
-| `CLANG_BRANCH` | `CLANG_VERSION` |
-| --- | --- |
-| `main-kernel` | `r596125`（最新） |
-| `main-kernel-2026` | `r584948c` |
-| `main-kernel-2025` | `r547379` |
-| `main-kernel-build-2024` | `r510928` |
-| `master-kernel-build-2022` | `r450784e` |
+ARM64 / ARM32 交叉 binutils 仍单独使用 AOSP GCC 4.9 工具链。内核构建时使用 Clang 14.0.6 的 integrated assembler（`AS=clang-14`），避免将 VDSO 汇编文件交给不匹配的 GNU assembler。
 
-新版 clang 在 4.x 树上经常编不过，`4.9`–`4.19` 建议用 `r450784e`，`5.10+` 用 `r547379` 或更新。构建脚本会校验解压结果里确实有 `bin/clang`，并对不在上表中的组合发出警告。
-
-也可以用第三方 clang：`USE_CUSTOM_CLANG=true` + `CUSTOM_CLANG_SOURCE`（支持 git 仓库或 zip/tar 直链）。
+内核源码默认从 `https://github.com/WCNMSSB/WCNMSSBKernel-neo3` 的 `main` 分支拉取。
 
 ## 完整配置项
 
