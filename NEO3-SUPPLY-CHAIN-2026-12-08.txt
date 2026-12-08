@@ -1,0 +1,56 @@
+PICO Neo 3 build environment refresh — 2026-12-08
+=================================================
+
+Target
+------
+- Kernel repository: https://github.com/WCNMSSB/WCNMSSBKernel-neo3
+- Branch: main (intentionally follows the requested branch)
+- Defconfig: vendor/kona_defconfig
+- Architecture: arm64 / Qualcomm Kona / Linux 4.19.x
+
+Compiler toolchain
+------------------
+- LLVM/Clang: 14.0.6, downloaded as the official kernel.org slim LLVM build.
+- Primary: https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-14.0.6-x86_64.tar.xz
+- Fallback: https://www.kernel.org/pub/tools/llvm/files/llvm-14.0.6-x86_64.tar.xz
+- The installer retries, validates xz and tar integrity, locates bin/clang,
+  checks Clang and LLD are exactly 14.0.6, and verifies required LLVM utilities.
+- Ubuntu's preinstalled clang-14/lld-14 are not used or accepted.
+- Assembler: Clang integrated assembler (AS=clang), to avoid routing VDSO
+  generated assembly through the GNU assembler.
+
+Cross toolchains
+----------------
+- ARM64 and ARM32: AOSP GCC 4.9 prebuilts, tag android-12.1.0_r27.
+- ARM64 archive:
+  https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
+- ARM32 archive:
+  https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
+- Both archives are checked for the required gcc/as/ld/binutils executables.
+
+Other build inputs
+------------------
+- Host: GitHub Actions ubuntu-22.04 x64.
+- Host packages: apt packages explicitly listed in build-kernel.yml.
+- KernelSU: SukiSU-Ultra repository, legacy/non-GKI ref builtin.
+- SUSFS: simonpunk/susfs4ksu, pinned release tag 1.4.2-kernel-4.19.
+- mkbootimg: Android Open Source Project system/tools/mkbootimg, tag android-12.1.0_r27.
+- AnyKernel3: osm0sis/AnyKernel3 (upstream default branch).
+- Boot image source: repository file boot/boot.img.
+- Workflow actions: checkout/upload-artifact/download-artifact pinned to immutable
+  commit SHAs; free-disk-space and softprops release action were already pinned.
+
+Reliability and verification notes
+----------------------------------
+- The previous failure came from an invalid LLVM release asset URL. This config
+  no longer uses that URL or Ubuntu's mismatched apt Clang.
+- The LLVM primary/fallback filenames are listed in the kernel.org official
+  LLVM toolchain file index. The toolchain installer fails early on HTTP,
+  truncated archive, missing executable, or version mismatch.
+- AOSP GCC sources are pinned to the android-12.1.0_r27 tag.
+- The requested kernel branch 'main' and third-party project branches remain
+  upstream-controlled moving refs. The workflow logs the resolved source
+  commits; for a fully immutable rebuild, pin those refs to commit SHAs later.
+- This package has been checked for shell syntax, YAML structure, profile
+  consistency, and archive integrity. A full remote GitHub Actions kernel build
+  has NOT yet been run, so this is not represented as a successful kernel build.
