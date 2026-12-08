@@ -173,25 +173,17 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="${CLANG_PATH}:${WORKSPACE}/gcc-64/bin:${WORKSPACE}/gcc-32/bin:${PATH}"
-          clang --version | head -n1 | grep -F '14.0.6'
+          clang --version | grep -F '14.0.6'
           ld.lld --version | grep -F '14.0.6'
           # kernel.org's slim LLVM archive intentionally omits non-essential utilities such as llvm-size/llvm-ranlib.
           for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
             command -v "$tool" >/dev/null || { echo "Missing LLVM tool: $tool"; exit 1; }
           done
-          # The pinned Android 12.1.0_r27 packages provide GNU binutils,
-          # not GCC compiler binaries. Clang performs C compilation.
-          for tool in \
-            aarch64-linux-android-ar aarch64-linux-android-as aarch64-linux-android-ld \
-            aarch64-linux-android-nm aarch64-linux-android-objcopy \
-            aarch64-linux-android-objdump aarch64-linux-android-readelf aarch64-linux-android-strip \
-            arm-linux-androideabi-ar arm-linux-androideabi-as arm-linux-androideabi-ld \
-            arm-linux-androideabi-nm arm-linux-androideabi-objcopy \
-            arm-linux-androideabi-objdump arm-linux-androideabi-readelf arm-linux-androideabi-strip; do
-            command -v "$tool" >/dev/null || { echo "Missing cross tool: $tool"; exit 1; }
+          for tool in aarch64-linux-android-ar aarch64-linux-android-as aarch64-linux-android-ld aarch64-linux-android-nm aarch64-linux-android-objcopy aarch64-linux-android-objdump aarch64-linux-android-readelf aarch64-linux-android-strip arm-linux-androideabi-ar arm-linux-androideabi-as arm-linux-androideabi-ld arm-linux-androideabi-nm arm-linux-androideabi-objcopy arm-linux-androideabi-objdump arm-linux-androideabi-readelf arm-linux-androideabi-strip; do
+            command -v "$tool" >/dev/null || { echo "Missing cross binutils tool: $tool"; exit 1; }
           done
           python3 --version
-          make --version | head -n1
+          make --version | sed -n '1p'
           git --version
 
       - name: Fetch kernel source
