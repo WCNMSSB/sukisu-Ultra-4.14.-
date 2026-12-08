@@ -194,7 +194,22 @@ jobs:
         run: bash scripts/kernelsu.sh
 
       - name: Apply kernel patches
-        run: bash scripts/patches.sh all
+        run: |
+          bash scripts/patches.sh all
+
+          # Apply local compatibility patches only to the temporary Actions checkout.
+          for patch_name in neo3-llvm-ias.patch neo3-vdso-note.patch; do
+            patch_file="${GITHUB_WORKSPACE}/patches/${patch_name}"
+            test -f "$patch_file" || { echo "Missing patch: $patch_file"; exit 1; }
+            echo "Checking ${patch_name}"
+            git -C "$KERNEL_DIR" apply --check "$patch_file"
+            git -C "$KERNEL_DIR" apply "$patch_file"
+          done
+
+          echo "Verifying LLVM IAS Makefile condition:"
+          grep -n -A2 -B2 'LLVM_IAS' "$KERNEL_DIR/Makefile"
+          echo "Verifying vDSO ELF note section flags:"
+          grep -n -A3 -B1 'ELFNOTE(name, type, desc)' "$KERNEL_DIR/include/linux/elfnote.h"
 
       - name: Set up ccache
         if: env.ENABLE_CCACHE == 'true'
