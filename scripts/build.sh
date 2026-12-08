@@ -97,8 +97,13 @@ make_args() {
 	[ -n "${EXTRA_CMDS:-}"  ] && printf ' %s' "$EXTRA_CMDS"
 	[ -n "${GCC_64:-}"      ] && printf ' %s' "$GCC_64"
 	[ -n "${GCC_32:-}"      ] && printf ' %s' "$GCC_32"
+	# This build always uses Clang, even when GNU binutils are retained for
+	# cross-linking and other Kbuild tools.  Enable Clang's integrated
+	# assembler independently of LLVM=1 so Kbuild does not add
+	# -no-integrated-as and fall back to the host /usr/bin/as.
+	printf ' LLVM_IAS=1'
 	if is_true "${USE_LLVM:-false}"; then
-		printf ' LLVM=1 LLVM_IAS=1'
+		printf ' LLVM=1'
 		[ -n "${GCC_64:-}" ] || printf ' CROSS_COMPILE=aarch64-linux-gnu-'
 	fi
 }
