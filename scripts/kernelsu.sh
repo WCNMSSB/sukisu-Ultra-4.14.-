@@ -48,11 +48,12 @@ ksu_registry() {
 		# Raw URLs containing /next/ only still work via GitHub's rename
 		# redirect, so we address the real branches directly.
 		echo "https://github.com/KernelSU-Next/KernelSU-Next|dev|KernelSU-Next|dev|legacy|-|KernelSU-Next" ;;
-	sukisu-ultra)
-		# Repo moved from the personal ShirkNeko account into its own org.
-		# 'main' is the modular v4 tree (KPM, no SUSFS); 'builtin' is the
-		# non-GKI/source-integrated tree and is the only one with SUSFS Kconfig.
-		echo "https://github.com/SukiSU-Ultra/SukiSU-Ultra|main|KernelSU|main|builtin|builtin|SukiSU-Ultra" ;;
+	sukisu-ultra|sukisu-nova)
+		# Backward-compatible variant key: SukiSU-Ultra was renamed Nova.
+		# The Nova setup.sh still delegates cloning to the old ShirkNeko mirror,
+		# so the installer below clones the public GitHub repo directly instead.
+		# For this legacy 4.19 tree, use the builtin branch (manual hooks + SUSFS).
+		echo "https://github.com/SukiSU-Nova/SukiSU-Nova|main|KernelSU|main|builtin|builtin|SukiSU-Nova" ;;
 	resukisu)
 		# Re-fork of SukiSU-Ultra aimed at legacy/non-GKI kernels.
 		echo "https://github.com/ReSukiSU/ReSukiSU|main|KernelSU|main|main|-|ReSukiSU" ;;
@@ -115,20 +116,49 @@ ksu_install() {
 		warn "Pin KSU_REF (e.g. a tag) if you need reproducible builds."
 	fi
 
-	# Run the variant's own installer.
-	local setup_url="https://raw.githubusercontent.com/${repo#https://github.com/}/${setup_ref}/kernel/setup.sh"
-	info "running ${setup_url}"
-	(
-		cd "$KERNEL_DIR"
-		if [ -n "$ref" ]; then
-			fetch_stdout "$setup_url" | bash -s "$ref"
+	# Install SukiSU-Nova directly from GitHub. Its currently published
+	# kernel/setup.sh still clones the retired ShirkNeko mirror (HTTP 500),
+	# so invoking that script would fail before the actual checkout.
+	local ksu_dir="${KERNEL_DIR}/${dir}"
+	if [ "$variant" = "sukisu-ultra" ] || [ "$variant" = "sukisu-nova" ]; then
+		[ -n "$ref" ] || die "SukiSU-Nova requires an explicit branch/ref"
+		if [ -d "${ksu_dir}/.git" ]; then
+			info "updating existing SukiSU-Nova checkout"
+			git -C "$ksu_dir" remote set-url origin "$repo"
+			git -C "$ksu_dir" fetch --depth=1 origin "$ref"
+			git -C "$ksu_dir" checkout -B "$ref" FETCH_HEAD
+		elif [ -e "$ksu_dir" ]; then
+			die "${ksu_dir} already exists but is not a Git checkout; refusing to overwrite it"
 		else
-			fetch_stdout "$setup_url" | bash
+			info "cloning SukiSU-Nova branch '${ref}' from GitHub"
+			git clone --depth=1 --filter=blob:none --sparse --branch "$ref" "$repo" "$ksu_dir"
 		fi
-	) || die "${name} setup.sh failed"
+		git -C "$ksu_dir" sparse-checkout set kernel
+
+		local driver_dir="${KERNEL_DIR}/drivers"
+		[ -d "$driver_dir" ] || die "kernel drivers/ directory is missing"
+		if [ -e "${driver_dir}/kernelsu" ] && [ ! -L "${driver_dir}/kernelsu" ]; then
+			die "${driver_dir}/kernelsu exists and is not a symlink; refusing to replace it"
+		fi
+		ln -sfn "$(realpath --relative-to="$driver_dir" "${ksu_dir}/kernel")" "${driver_dir}/kernelsu"
+		grep -q 'kernelsu' "${driver_dir}/Makefile" || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >>"${driver_dir}/Makefile"
+		grep -q 'drivers/kernelsu/Kconfig' "${driver_dir}/Kconfig" || \
+			sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' "${driver_dir}/Kconfig"
+	else
+		# Run the other variant's own installer.
+		local setup_url="https://raw.githubusercontent.com/${repo#https://github.com/}/${setup_ref}/kernel/setup.sh"
+		info "running ${setup_url}"
+		(
+			cd "$KERNEL_DIR"
+			if [ -n "$ref" ]; then
+				fetch_stdout "$setup_url" | bash -s "$ref"
+			else
+				fetch_stdout "$setup_url" | bash
+			fi
+		) || die "${name} setup.sh failed"
+	fi
 
 	# --- verify the installer actually did what it claims ------------------
-	local ksu_dir="${KERNEL_DIR}/${dir}"
 	[ -d "$ksu_dir" ] || die "${name} setup.sh finished but ${dir}/ is missing"
 
 	local link="${KERNEL_DIR}/drivers/kernelsu"
@@ -201,10 +231,9 @@ ksu_install() {
 # Resolve 'auto' into a concrete mode and publish it.
 #
 # This has to happen once, early, and be reused by BOTH the source-patching
-# step and the defconfig step. Resolving it independently in each place is how
-# you end up setting CONFIG_KSU_MANUAL_HOOK on a tree whose syscall entry
-# points were never actually patched -- which builds fine and then does
-# nothing at runtime.
+# step and the defconfig step. Some variants expose a Kconfig switch; others,
+# including current SukiSU-Nova builtin, rely on source-level hook calls and do
+# not define CONFIG_KSU_MANUAL_HOOK.
 ksu_resolve_hook_mode() {
 	local mode=${1:-auto} kver=$2
 	if [ "$mode" = "auto" ]; then
@@ -242,8 +271,10 @@ ksu_hook_configs() {
 	manual)
 		case "$variant" in
 			kernelsu-next)  kconf_enable "$defconfig" CONFIG_KSU_MANUAL_HOOK ;;
-			sukisu-ultra)
-				kconf_enable "$defconfig" CONFIG_KSU_MANUAL_HOOK ;;
+			sukisu-ultra|sukisu-nova)
+				# Nova's current branches no longer define CONFIG_KSU_MANUAL_HOOK.
+				# The builtin branch uses source-level manual hook calls instead.
+				: ;;
 			resukisu)
 				# ReSukiSU's non-GKI static export check requires the complete
 				# kallsyms table unless every internal SELinux symbol is exported
@@ -255,8 +286,11 @@ ksu_hook_configs() {
 		esac
 		;;
 	tracepoint)
-		[ "$variant" = "resukisu" ] || [ "$variant" = "sukisu-ultra" ] \
-			|| warn "hook mode 'tracepoint' is only declared by ReSukiSU/SukiSU-Ultra; ignoring for ${variant}"
+		if [ "$variant" = "sukisu-ultra" ] || [ "$variant" = "sukisu-nova" ]; then
+			warn "SukiSU-Nova no longer defines CONFIG_KSU_TRACEPOINT_HOOK; ignoring tracepoint mode"
+			return 0
+		fi
+		[ "$variant" = "resukisu" ] || warn "hook mode 'tracepoint' is not declared by ${variant}"
 		kconf_enable "$defconfig" CONFIG_KSU_TRACEPOINT_HOOK
 		;;
 	syscall)
