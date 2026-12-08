@@ -49,54 +49,69 @@ clang_known_good() {
 }
 
 setup_clang() {
-	rm -rf "$CLANG_DIR"
-	mkdir -p "$CLANG_DIR"
+    rm -rf "$CLANG_DIR"; mkdir -p "$CLANG_DIR"
 
-	if is_true "${USE_SYSTEM_CLANG:-false}"; then
-		die "USE_SYSTEM_CLANG is disabled for reproducible builds; use the pinned custom LLVM archive"
-	fi
+    if is_true "${USE_SYSTEM_CLANG:-false}"; then
+        die "USE_SYSTEM_CLANG is disabled for this profile; use the pinned LLVM 14.0.6 archive"
+    fi
 
-	if ! is_true "${USE_CUSTOM_CLANG:-false}"; then
-		die "PICO Neo 3 profile requires USE_CUSTOM_CLANG=true and the pinned LLVM 14.0.6 archive"
-	fi
+    if is_true "${USE_CUSTOM_CLANG:-false}"; then
+        group "Downloading official LLVM 14.0.6 toolchain"
+        local archive="${WORKSPACE}/llvm-14.0.6-x86_64.tar.xz"
+        local urls=(
+            "${CUSTOM_CLANG_SOURCE:?CUSTOM_CLANG_SOURCE required}"
+            "https://www.kernel.org/pub/tools/llvm/files/llvm-14.0.6-x86_64.tar.xz"
+        )
+        rm -f "$archive"
+        local downloaded=false url
+        for url in "${urls[@]}"; do
+            info "trying LLVM mirror: ${url}"
+            if retry 3 curl --fail --location --show-error --silent \
+                --connect-timeout 30 --max-time 1800 \
+                --retry 3 --retry-all-errors --retry-delay 5 \
+                -o "$archive" "$url" && [ -s "$archive" ]; then
+                downloaded=true
+                break
+            fi
+            rm -f "$archive"
+            warn "LLVM mirror failed; trying the next official mirror"
+        done
+        [ "$downloaded" = true ] || die "could not download LLVM 14.0.6 from either kernel.org mirror"
 
-	group "Installing pinned LLVM 14.0.6 toolchain"
-	local src=${CUSTOM_CLANG_SOURCE:?CUSTOM_CLANG_SOURCE must point to the pinned LLVM 14.0.6 archive}
-	case "$src" in
-		*.tar.xz)
-			fetch "$src" "${WORKSPACE}/clang-14.0.6.tar.xz"
-			extract_archive "${WORKSPACE}/clang-14.0.6.tar.xz" "$CLANG_DIR" ;;
-		*)
-			die "pinned LLVM archive must be a .tar.xz file (got: ${src})" ;;
-	esac
+        # Reject HTML/error pages and truncated downloads before extraction.
+        xz -t "$archive" || die "LLVM archive failed xz integrity validation"
+        tar -tJf "$archive" >/dev/null || die "LLVM archive is not a readable tar.xz file"
+        extract_archive "$archive" "$CLANG_DIR"
 
-	# LLVM's official release archive contains a versioned top-level directory.
-	# Resolve its bin directory rather than assuming a particular extraction layout.
-	local clang_bin
-	clang_bin=$(find "$CLANG_DIR" -type f -path '*/bin/clang' -perm -u+x -print -quit)
-	[ -n "$clang_bin" ] || die "LLVM archive extracted, but bin/clang was not found"
-	clang_bin=$(dirname "$clang_bin")
+        local clang_file clang_bin
+        clang_file=$(find "$CLANG_DIR" -path '*/bin/clang' -print -quit)
+        [ -n "$clang_file" ] || die "LLVM archive extracted but bin/clang was not found"
+        clang_bin=$(dirname "$clang_file")
+        [ -x "${clang_bin}/ld.lld" ] || die "LLVM archive is missing bin/ld.lld"
 
-	[ -x "${clang_bin}/clang" ] || die "LLVM clang executable is missing"
-	[ -x "${clang_bin}/ld.lld" ] || die "LLVM LLD executable is missing"
+        local clang_ver lld_ver
+        clang_ver=$("${clang_bin}/clang" --version | head -n1)
+        lld_ver=$("${clang_bin}/ld.lld" --version | head -n1)
+        [[ "$clang_ver" == *"14.0.6"* ]] || die "expected Clang 14.0.6, found: ${clang_ver}"
+        [[ "$lld_ver" == *"14.0.6"* ]] || die "expected LLD 14.0.6, found: ${lld_ver}"
 
-	local clang_ver lld_ver
-	clang_ver=$("${clang_bin}/clang" --version | head -n1)
-	lld_ver=$("${clang_bin}/ld.lld" --version | head -n1)
-	[[ "$clang_ver" == *"14.0.6"* ]] || die "expected Clang 14.0.6, found: ${clang_ver}"
-	[[ "$lld_ver" == *"14.0.6"* ]] || die "expected LLD 14.0.6, found: ${lld_ver}"
+        # These LLVM utilities are consumed by Kbuild and packaging/debug steps.
+        local tool
+        for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip llvm-size llvm-ranlib; do
+            [ -x "${clang_bin}/${tool}" ] || die "LLVM 14.0.6 toolchain is incomplete: ${tool} is missing"
+        done
 
-	# The build configuration uses explicit versioned command names.
-	ln -sf clang "${clang_bin}/clang-14"
-	ln -sf clang++ "${clang_bin}/clang++-14"
-	ln -sf ld.lld "${clang_bin}/ld.lld-14"
+        export_env CLANG_PATH "$clang_bin"
+        ok "clang ready: ${clang_ver}"
+        ok "lld ready: ${lld_ver}"
+        summary "| Compiler | \`${clang_ver}\` |"
+        summary "| Linker | \`${lld_ver}\` |"
+        summary "| LLVM bin | \`${clang_bin}\` |"
+        endgroup
+        return 0
+    fi
 
-	export_env CLANG_PATH "$clang_bin"
-	ok "Clang ready: ${clang_ver}"
-	ok "LLD ready: ${lld_ver}"
-	summary "| Compiler | \`${clang_ver}\` |"
-	summary "| Linker | \`${lld_ver}\` |"
-	endgroup
+    die "No Clang toolchain selected. Set USE_CUSTOM_CLANG=true."
 }
 
 # AOSP's GCC 4.9 prebuilts are still the binutils of choice for pre-5.x trees
@@ -115,6 +130,9 @@ setup_gcc() {
 		fetch "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/${gcc_tag}.tar.gz" \
 			"${WORKSPACE}/gcc-aarch64.tar.gz"
 		extract_archive "${WORKSPACE}/gcc-aarch64.tar.gz" "$GCC64_DIR"
+		for tool in gcc as ld nm objcopy objdump readelf strip; do
+			[ -x "${GCC64_DIR}/bin/aarch64-linux-android-${tool}" ] || die "AOSP ARM64 GCC archive is incomplete: aarch64-linux-android-${tool} missing"
+		done
 		export_env GCC_64 "CROSS_COMPILE=${GCC64_DIR}/bin/aarch64-linux-android-"
 		endgroup
 	fi
@@ -130,6 +148,9 @@ setup_gcc() {
 		fetch "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/${gcc_tag}.tar.gz" \
 			"${WORKSPACE}/gcc-arm.tar.gz"
 		extract_archive "${WORKSPACE}/gcc-arm.tar.gz" "$GCC32_DIR"
+		for tool in gcc as ld nm objcopy objdump readelf strip; do
+			[ -x "${GCC32_DIR}/bin/arm-linux-androideabi-${tool}" ] || die "AOSP ARM32 GCC archive is incomplete: arm-linux-androideabi-${tool} missing"
+		done
 		export_env GCC_32 "CROSS_COMPILE_ARM32=${GCC32_DIR}/bin/arm-linux-androideabi-"
 		endgroup
 	fi
@@ -161,7 +182,7 @@ setup_mkbootimg() {
 	group "Downloading mkbootimg tools"
 	local dir="${WORKSPACE}/tools"
 	rm -rf "$dir"
-	retry 3 git clone -q --depth=1 -b main-kernel \
+	retry 3 git clone -q --depth=1 -b android-12.1.0_r27 \
 		https://android.googlesource.com/platform/system/tools/mkbootimg "$dir" \
 		|| die "failed to clone mkbootimg"
 	ok "mkbootimg ready"

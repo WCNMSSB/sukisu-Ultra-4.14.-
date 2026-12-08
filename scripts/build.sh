@@ -103,7 +103,7 @@ make_args() {
 	fi
 }
 
-# Use the pinned system Clang 14 driver and its integrated assembler for VDSO.
+# Use the pinned LLVM 14.0.6 driver and its integrated assembler for VDSO.
 # The AOSP GCC toolchains remain available for cross-binutils used elsewhere.
 fix_host_dtc_yylloc() {
 	local lexer="${KERNEL_DIR}/scripts/dtc/dtc-lexer.l"
