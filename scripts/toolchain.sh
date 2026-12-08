@@ -97,8 +97,7 @@ setup_clang() {
 
         # These LLVM utilities are consumed by Kbuild and packaging/debug steps.
         local tool
-        # kernel.org publishes a deliberately slim kernel-build toolchain; llvm-size and llvm-ranlib are not required by this 4.19 Kbuild path.
-        for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
+        for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip llvm-size llvm-ranlib; do
             [ -x "${clang_bin}/${tool}" ] || die "LLVM 14.0.6 toolchain is incomplete: ${tool} is missing"
         done
 
@@ -126,13 +125,15 @@ setup_gcc() {
 		export_env GCC_64 "CROSS_COMPILE=${GCC64_DIR}/bin/${CUSTOM_GCC_64_BIN:-aarch64-linux-android-}"
 		endgroup
 	elif is_true "${ENABLE_GCC_ARM64:-false}"; then
-		group "Downloading AOSP GCC (arm64)"
+		group "Downloading AOSP ARM64 binutils (GCC-4.9 prebuilt package)"
 		mkdir -p "$GCC64_DIR"
 		fetch "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/${gcc_tag}.tar.gz" \
 			"${WORKSPACE}/gcc-aarch64.tar.gz"
 		extract_archive "${WORKSPACE}/gcc-aarch64.tar.gz" "$GCC64_DIR"
-		for tool in gcc as ld nm objcopy objdump readelf strip; do
-			[ -x "${GCC64_DIR}/bin/aarch64-linux-android-${tool}" ] || die "AOSP ARM64 GCC archive is incomplete: aarch64-linux-android-${tool} missing"
+		# Android's 12.1.0_r27 AOSP GCC-4.9 directory no longer ships GCC.
+		# It contains the GNU binutils needed by an LLVM/Clang kernel build.
+		for tool in ar as ld nm objcopy objdump readelf strip; do
+			[ -x "${GCC64_DIR}/bin/aarch64-linux-android-${tool}" ] || die "AOSP ARM64 binutils archive is incomplete: aarch64-linux-android-${tool} missing"
 		done
 		export_env GCC_64 "CROSS_COMPILE=${GCC64_DIR}/bin/aarch64-linux-android-"
 		endgroup
@@ -144,13 +145,15 @@ setup_gcc() {
 		export_env GCC_32 "CROSS_COMPILE_ARM32=${GCC32_DIR}/bin/${CUSTOM_GCC_32_BIN:-arm-linux-androideabi-}"
 		endgroup
 	elif is_true "${ENABLE_GCC_ARM32:-false}"; then
-		group "Downloading AOSP GCC (arm32)"
+		group "Downloading AOSP ARM32 binutils (GCC-4.9 prebuilt package)"
 		mkdir -p "$GCC32_DIR"
 		fetch "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/${gcc_tag}.tar.gz" \
 			"${WORKSPACE}/gcc-arm.tar.gz"
 		extract_archive "${WORKSPACE}/gcc-arm.tar.gz" "$GCC32_DIR"
-		for tool in gcc as ld nm objcopy objdump readelf strip; do
-			[ -x "${GCC32_DIR}/bin/arm-linux-androideabi-${tool}" ] || die "AOSP ARM32 GCC archive is incomplete: arm-linux-androideabi-${tool} missing"
+		# Android's 12.1.0_r27 AOSP GCC-4.9 directory no longer ships GCC.
+		# It contains the GNU binutils needed by an LLVM/Clang kernel build.
+		for tool in ar as ld nm objcopy objdump readelf strip; do
+			[ -x "${GCC32_DIR}/bin/arm-linux-androideabi-${tool}" ] || die "AOSP ARM32 binutils archive is incomplete: arm-linux-androideabi-${tool} missing"
 		done
 		export_env GCC_32 "CROSS_COMPILE_ARM32=${GCC32_DIR}/bin/arm-linux-androideabi-"
 		endgroup
