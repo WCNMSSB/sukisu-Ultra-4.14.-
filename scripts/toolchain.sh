@@ -49,78 +49,53 @@ clang_known_good() {
 }
 
 setup_clang() {
-	rm -rf "$CLANG_DIR"; mkdir -p "$CLANG_DIR"
+	rm -rf "$CLANG_DIR"
+	mkdir -p "$CLANG_DIR"
 
 	if is_true "${USE_SYSTEM_CLANG:-false}"; then
-		group "Using system LLVM 14 toolchain"
-		command -v clang-14 >/dev/null 2>&1 || die "clang-14 is missing; install the clang-14 package"
-		command -v ld.lld-14 >/dev/null 2>&1 || die "ld.lld-14 is missing; install the lld-14 package"
-		local clang_ver lld_ver clang_bin
-		clang_ver=$(clang-14 --version | head -n1)
-		lld_ver=$(ld.lld-14 --version | head -n1)
-		clang_bin=$(dirname "$(command -v clang-14)")
-		[[ "$clang_ver" == *"14.0.6"* ]] || die "expected Clang 14.0.6, found: ${clang_ver}"
-		[[ "$lld_ver" == *"14.0.6"* ]] || die "expected LLD 14.0.6, found: ${lld_ver}"
-		export_env CLANG_PATH "$clang_bin"
-		ok "clang ready: ${clang_ver}"
-		ok "lld ready: ${lld_ver}"
-		summary "| Compiler | \`${clang_ver}\` |"
-		summary "| Linker | \`${lld_ver}\` |"
-		endgroup
-		return 0
+		die "USE_SYSTEM_CLANG is disabled for reproducible builds; use the pinned custom LLVM archive"
 	fi
 
-	if is_true "${USE_CUSTOM_CLANG:-false}"; then
-		group "Downloading custom Clang"
-		local src=${CUSTOM_CLANG_SOURCE:?CUSTOM_CLANG_SOURCE required}
-		case "$src" in
-			*.tar.gz | *.tgz | *.tar.xz | *.tar.zst | *.tar.bz2)
-				fetch "$src" "${WORKSPACE}/clang-archive"
-				# Name the temp file by extension so extract_archive can route it.
-				local ext="${src##*/}"; ext="${ext#*.}"
-				mv "${WORKSPACE}/clang-archive" "${WORKSPACE}/clang.${ext}"
-				extract_archive "${WORKSPACE}/clang.${ext}" "$CLANG_DIR" ;;
-			*.zip)
-				fetch "$src" "${WORKSPACE}/clang.zip"
-				extract_archive "${WORKSPACE}/clang.zip" "$CLANG_DIR" ;;
-			*git*)
-				retry 3 git clone -q --depth=1 ${CUSTOM_CLANG_BRANCH:+-b "$CUSTOM_CLANG_BRANCH"} \
-					"$src" "$CLANG_DIR" || die "failed to clone ${src}" ;;
-			*)
-				fetch "$src" "${WORKSPACE}/clang.zip"
-				extract_archive "${WORKSPACE}/clang.zip" "$CLANG_DIR" ;;
-		esac
-	else
-		group "Downloading AOSP Clang"
-		local branch=${CLANG_BRANCH:-main-kernel-2025}
-		local version=${CLANG_VERSION:-r547379}
-
-		if ! clang_known_good "$branch" "$version"; then
-			warn "clang ${version} on branch ${branch} is not in the verified-good table."
-			warn "AOSP lists many version directories per branch but only populates a few;"
-			warn "an unpopulated one downloads as a valid but EMPTY archive."
-			warn "Verified pairs: main-kernel/r596125, main-kernel-2026/r584948c,"
-			warn "main-kernel-2025/r547379, main-kernel-build-2024/r510928,"
-			warn "master-kernel-build-2022/r450784e"
-		fi
-
-		fetch "${AOSP_CLANG_BASE}/+archive/refs/heads/${branch}/clang-${version}.tar.gz" \
-			"${WORKSPACE}/clang.tar.gz"
-		extract_archive "${WORKSPACE}/clang.tar.gz" "$CLANG_DIR"
+	if ! is_true "${USE_CUSTOM_CLANG:-false}"; then
+		die "PICO Neo 3 profile requires USE_CUSTOM_CLANG=true and the pinned LLVM 14.0.6 archive"
 	fi
 
-	# The check that turns the empty-archive trap into an actionable error.
-	[ -x "${CLANG_DIR}/bin/clang" ] \
-		|| die "no usable clang at ${CLANG_DIR}/bin/clang.
-       The archive extracted to: $(ls -A "$CLANG_DIR" 2>/dev/null | head -5 | tr '\n' ' ')
-       If this was an AOSP download, that branch/version pair is a placeholder
-       with no toolchain in it. Pick a verified pair (see scripts/toolchain.sh)."
+	group "Installing pinned LLVM 14.0.6 toolchain"
+	local src=${CUSTOM_CLANG_SOURCE:?CUSTOM_CLANG_SOURCE must point to the pinned LLVM 14.0.6 archive}
+	case "$src" in
+		*.tar.xz)
+			fetch "$src" "${WORKSPACE}/clang-14.0.6.tar.xz"
+			extract_archive "${WORKSPACE}/clang-14.0.6.tar.xz" "$CLANG_DIR" ;;
+		*)
+			die "pinned LLVM archive must be a .tar.xz file (got: ${src})" ;;
+	esac
 
-	local ver
-	ver=$("${CLANG_DIR}/bin/clang" --version | head -n1)
-	ok "clang ready: ${ver}"
-	export_env CLANG_PATH "${CLANG_DIR}/bin"
-	summary "| Compiler | \`${ver}\` |"
+	# LLVM's official release archive contains a versioned top-level directory.
+	# Resolve its bin directory rather than assuming a particular extraction layout.
+	local clang_bin
+	clang_bin=$(find "$CLANG_DIR" -type f -path '*/bin/clang' -perm -u+x -print -quit)
+	[ -n "$clang_bin" ] || die "LLVM archive extracted, but bin/clang was not found"
+	clang_bin=$(dirname "$clang_bin")
+
+	[ -x "${clang_bin}/clang" ] || die "LLVM clang executable is missing"
+	[ -x "${clang_bin}/ld.lld" ] || die "LLVM LLD executable is missing"
+
+	local clang_ver lld_ver
+	clang_ver=$("${clang_bin}/clang" --version | head -n1)
+	lld_ver=$("${clang_bin}/ld.lld" --version | head -n1)
+	[[ "$clang_ver" == *"14.0.6"* ]] || die "expected Clang 14.0.6, found: ${clang_ver}"
+	[[ "$lld_ver" == *"14.0.6"* ]] || die "expected LLD 14.0.6, found: ${lld_ver}"
+
+	# The build configuration uses explicit versioned command names.
+	ln -sf clang "${clang_bin}/clang-14"
+	ln -sf clang++ "${clang_bin}/clang++-14"
+	ln -sf ld.lld "${clang_bin}/ld.lld-14"
+
+	export_env CLANG_PATH "$clang_bin"
+	ok "Clang ready: ${clang_ver}"
+	ok "LLD ready: ${lld_ver}"
+	summary "| Compiler | \`${clang_ver}\` |"
+	summary "| Linker | \`${lld_ver}\` |"
 	endgroup
 }
 
