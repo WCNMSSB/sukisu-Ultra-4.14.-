@@ -97,7 +97,9 @@ setup_clang() {
 
         # These LLVM utilities are consumed by Kbuild and packaging/debug steps.
         local tool
-        for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip llvm-size llvm-ranlib; do
+        # kernel.org's slim LLVM archive does not ship llvm-size or llvm-ranlib.
+        # Neither is required by this profile's Kbuild/tooling path.
+        for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
             [ -x "${clang_bin}/${tool}" ] || die "LLVM 14.0.6 toolchain is incomplete: ${tool} is missing"
         done
 
