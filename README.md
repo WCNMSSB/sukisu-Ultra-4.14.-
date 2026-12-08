@@ -1,8 +1,8 @@
 **中文** | [English](README_EN.md)
 
-# KernelSU Action
+# PICO Neo 3 Kernel Build Action
 
-用 GitHub Actions 为 Android 内核集成 KernelSU（及其各种分支）、SUSFS 与常用补丁，并产出可刷入的 AnyKernel3 包。
+用 GitHub Actions 为 Android 内核集成 KernelSU（及其各种分支）、SUSFS 与常用补丁，并产出 PICO Neo 3 对应的原始内核 Image 构建产物。
 
 需要一定的内核与 Android 基础知识。
 
@@ -22,10 +22,10 @@
 ## 快速开始
 
 1. Fork 本仓库。
-2. 编辑 [`config.env`](config.env)，至少填好 `KERNEL_SOURCE`、`KERNEL_SOURCE_BRANCH`、`KERNEL_CONFIG`、`KERNEL_IMAGE_NAME`。
+2. 默认配置已针对 PICO Neo 3（Linux 4.19.81）设置在 [`config.env`](config.env)，如需调整再编辑。
 3. 打开 `Actions` → `Build Kernel` → `Run workflow`。
-4. 在弹出的表单里选择 KernelSU 分支、是否启用 SUSFS 等，然后运行。
-5. 构建完成后在 Artifacts 下载 AnyKernel3 压缩包，在 Recovery 中刷入。
+4. 保持默认选项（`config`），直接运行即可使用 Neo 3 配置。
+5. 构建完成后在 Actions → Artifacts 下载 `Image` 原始内核文件。当前配置不生成通用 AnyKernel3 刷入包，也不自动重打包 boot.img。
 
 表单里的下拉框默认都是 `config`，意思是"用配置文件里写的值"。只有你主动改成别的值时，它才会**覆盖** `config.env` 中的同名配置——所以日常调参不需要提交任何改动，而直接点运行也一定是按你配置文件里的设定来构建，不会因为某个开关默认关着就把你配置里开启的功能悄悄关掉。
 

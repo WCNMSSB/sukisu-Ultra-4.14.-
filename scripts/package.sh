@@ -10,10 +10,12 @@ WORKSPACE=${WORKSPACE:-$(cd "${KERNEL_DIR}/.." && pwd)}
 ARCH=${ARCH:-arm64}
 BOOT_OUT="${KERNEL_DIR}/out/arch/${ARCH}/boot"
 AK3="${WORKSPACE}/AnyKernel3"
+AK3_ZIP="${WORKSPACE}/AnyKernel3-PICO-Neo3.zip"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 make_anykernel3() {
-	group "Building AnyKernel3 package"
-	rm -rf "$AK3"
+	group "Building PICO Neo 3 AnyKernel3 package"
+	rm -rf "$AK3" "$AK3_ZIP"
 
 	if is_true "${USE_CUSTOM_ANYKERNEL3:-false}"; then
 		local src=${CUSTOM_ANYKERNEL3_SOURCE:?CUSTOM_ANYKERNEL3_SOURCE required}
@@ -34,35 +36,45 @@ make_anykernel3() {
 	else
 		retry 3 git clone -q --depth=1 https://github.com/osm0sis/AnyKernel3 "$AK3" \
 			|| die "failed to clone AnyKernel3"
-		# This repository builds only for Pixel 4 (flame). Refuse every other
-		# device instead of producing a dangerously broad flashable package.
-		sed -i \
-			-e 's/^kernel.string=.*/kernel.string=SukiSU Ultra kernel for Pixel 4 (flame)/' \
-			-e 's/^device.name1=.*/device.name1=flame/' \
-			-e 's/^device.name[2-9]=.*/&/' \
-			"${AK3}/anykernel.sh"
-		for n in 2 3 4 5 6 7 8 9; do
-			sed -i "s/^device.name${n}=.*/device.name${n}=/" "${AK3}/anykernel.sh"
-		done
-		sed -i 's!BLOCK=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;!BLOCK=auto;!g' "${AK3}/anykernel.sh"
-		sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=1;/g' "${AK3}/anykernel.sh"
-		# Upstream's template contains example Nexus-era init.rc/fstab edits.
-		# A kernel-only Pixel package must only replace the kernel and preserve
-		# the stock ramdisk, so remove that sample block and retain write_boot.
-		sed -i '/^# init\.rc$/,/^write_boot;/ { /^write_boot;/!d; }' "${AK3}/anykernel.sh"
 	fi
+
+	[ -f "${AK3}/anykernel.sh" ] || die "AnyKernel3 template is missing anykernel.sh"
+	[ -f "${AK3}/META-INF/com/google/android/update-binary" ] || die "AnyKernel3 installer metadata is missing"
+
+	# Device guard and partition auto-detection. The official PICO boot.img
+	# is used for the separate boot.img artifact; AK3 preserves the live ramdisk.
+	python3 - "${AK3}/anykernel.sh" <<'PYAK'
+from pathlib import Path
+import re, sys
+p = Path(sys.argv[1])
+s = p.read_text()
+def set_line(pattern, replacement, label):
+    global s
+    ns, n = re.subn(pattern, lambda _m: replacement, s, count=1, flags=re.M)
+    if n != 1:
+        raise SystemExit(f"could not set {label} in anykernel.sh (matches={n})")
+    s = ns
+set_line(r'^kernel\.string=.*$', 'kernel.string=PICO Neo 3 Linux 4.19.81', 'kernel.string')
+set_line(r'^do\.devicecheck=.*$', 'do.devicecheck=1', 'do.devicecheck')
+set_line(r'^device\.name1=.*$', 'device.name1=PICOA7H10', 'device.name1')
+for i in range(2, 10):
+    s = re.sub(rf'^device\.name{i}=.*$', f'device.name{i}=', s, flags=re.M)
+set_line(r'^BLOCK=.*$', 'BLOCK=auto;', 'BLOCK')
+set_line(r'^IS_SLOT_DEVICE=.*$', 'IS_SLOT_DEVICE=auto;', 'IS_SLOT_DEVICE')
+# Remove the upstream Nexus example ramdisk edits; keep the generic boot flow.
+s = re.sub(r'^# init\.rc$.*?^write_boot;\s*$', 'write_boot;\\n', s, count=1, flags=re.M|re.S)
+p.write_text(s)
+PYAK
 
 	cp "${BOOT_OUT}/${KERNEL_IMAGE_NAME}" "${AK3}/" \
 		|| die "kernel image missing at ${BOOT_OUT}/${KERNEL_IMAGE_NAME}"
-	if is_true "${CHECK_DTBO_IS_OK:-false}"; then
-		cp "${BOOT_OUT}/dtbo.img" "${AK3}/"
-	fi
 	rm -rf "${AK3}/.git" "${AK3}/.github" "${AK3}/README.md"
-
-	ok "AnyKernel3 package assembled"
+	[ -f "${AK3}/LICENSE" ] || die "AnyKernel3 LICENSE is missing"
+	( cd "$AK3" && zip -qr9 "$AK3_ZIP" . -x '.git/*' '.github/*' 'README.md' '*placeholder' )
+	[ -s "$AK3_ZIP" ] || die "AnyKernel3 ZIP was not produced"
+	ok "AnyKernel3 ZIP ready: $(du -h "$AK3_ZIP" | cut -f1)"
 	endgroup
 }
-
 make_boot_image() {
 	is_true "${BUILD_BOOT_IMG:-false}" || return 0
 	group "Repacking boot image"
@@ -71,7 +83,16 @@ make_boot_image() {
 	[ -x "${tools}/unpack_bootimg.py" ] || [ -f "${tools}/unpack_bootimg.py" ] \
 		|| die "mkbootimg tools not found at ${tools}"
 
-	fetch "${SOURCE_BOOT_IMAGE:?SOURCE_BOOT_IMAGE required}" "${WORKSPACE}/boot-source.img"
+	local source_boot=${SOURCE_BOOT_IMAGE:?SOURCE_BOOT_IMAGE required}
+	if [[ "$source_boot" == http://* || "$source_boot" == https://* ]]; then
+		fetch "$source_boot" "${WORKSPACE}/boot-source.img"
+	else
+		local source_path="$source_boot"
+		[ -f "$source_path" ] || source_path="${REPO_ROOT}/${source_boot}"
+		[ -s "$source_path" ] || die "official source boot image not found: ${SOURCE_BOOT_IMAGE}"
+		cp "$source_path" "${WORKSPACE}/boot-source.img"
+		info "using repository boot image: ${source_path}"
+	fi
 
 	cd "$WORKSPACE"
 	local fmt
@@ -101,10 +122,9 @@ write_summary() {
 	summary "| Artifact | Size |"
 	summary "| --- | --- |"
 	local f
-	for f in "${BOOT_OUT}/${KERNEL_IMAGE_NAME}" "${BOOT_OUT}/dtbo.img" "${WORKSPACE}/boot.img"; do
+	for f in "${BOOT_OUT}/${KERNEL_IMAGE_NAME}" "${BOOT_OUT}/dtbo.img" "${WORKSPACE}/boot.img" "${AK3_ZIP}"; do
 		[ -f "$f" ] && summary "| \`$(basename "$f")\` | $(du -h "$f" | cut -f1) |"
 	done
-	[ -d "$AK3" ] && summary "| \`AnyKernel3\` (flashable zip) | $(du -sh "$AK3" | cut -f1) |"
 	summary ""
 }
 

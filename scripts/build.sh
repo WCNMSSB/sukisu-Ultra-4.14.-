@@ -121,10 +121,8 @@ build_kernel() {
 	export PATH="${CLANG_PATH:-}:${WORKSPACE}/gcc-64/bin:${WORKSPACE}/gcc-32/bin:${PATH}"
 	fix_host_dtc_yylloc
 
-	# This profile uses CLANG_TRIPLE=aarch64-linux-gnu- while its bundled
-	# AOSP binutils are named aarch64-linux-android-*. Clang may search for
-	# aarch64-linux-gnu-as when using an external assembler; without this
-	# alias it can fall back to the host x86_64 /usr/bin/as.
+	# Keep a GNU-triple alias available for vendor sub-makefiles that ignore
+	# the explicit AS=aarch64-linux-android-as setting.
 	local arm64_bin="${WORKSPACE}/gcc-64/bin"
 	local android_as="${arm64_bin}/aarch64-linux-android-as"
 	local gnu_as="${arm64_bin}/aarch64-linux-gnu-as"

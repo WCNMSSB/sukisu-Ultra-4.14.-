@@ -1,6 +1,6 @@
 [中文](README.md) | **English**
 
-# KernelSU Action
+# PICO Neo 3 Kernel Build Action
 
 A GitHub Actions workflow that integrates KernelSU (and its forks), SUSFS and the common kernel patches into an Android kernel, and produces a flashable AnyKernel3 package.
 

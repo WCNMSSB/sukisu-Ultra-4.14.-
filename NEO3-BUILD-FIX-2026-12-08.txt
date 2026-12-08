@@ -1,0 +1,25 @@
+PICO Neo 3 build profile corrections
+
+Target:
+- Kernel source: WCNMSSB/neo3-kernel, branch main
+- Linux 4.19.81, ARCH=arm64
+- arch/arm64/configs/vendor/kona_defconfig
+- Output image: Image
+
+Changes:
+1. All default config files now point to the Neo 3 kernel source and vendor/kona_defconfig.
+2. Removed AS=clang. The profile selects the matching AOSP GNU assembler
+   (aarch64-linux-android-as) and uses the matching CLANG_TRIPLE.
+3. Kept Clang r450784e and the ARM64/ARM32 GNU cross toolchains.
+4. Kept SukiSU-Ultra builtin, manual hook mode, and SUSFS.
+5. Disabled optional KPM post-processing and boot.img repacking for the first build.
+   The prior boot.img URL was not verified as the exact Neo 3 ROM/device image.
+6. Removed the generic Pixel 4 AnyKernel3 packaging path. The workflow uploads
+   the raw PICO Neo 3 Image artifact instead of presenting a Pixel 4 installer
+   as a Neo 3 package.
+
+Validation:
+- Shell syntax and YAML structure are checked separately.
+- A full GitHub Actions kernel compile has NOT been run from this environment.
+  A successful build cannot be guaranteed until Actions compiles against the
+  live WCNMSSB/neo3-kernel main branch and the current upstream SukiSU/SUSFS refs.

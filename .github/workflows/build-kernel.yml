@@ -9,7 +9,7 @@ on:
       config:
         description: "Config file to build (path, relative to the repo root)"
         required: false
-        default: "config.env"
+        default: "config-neo3.env"
         type: string
       # "config" on the options below means "use whatever the config file says".
       # It is the default so that running the form without touching anything
@@ -76,7 +76,7 @@ on:
 
   workflow_call:
     inputs:
-      config:          { required: false, default: "config.env", type: string }
+      config:          { required: false, default: "config-neo3.env", type: string }
       ksu_variant:     { required: false, default: "config",     type: string }
       ksu_ref:         { required: false, default: "",           type: string }
       hook_mode:       { required: false, default: "config",     type: string }
@@ -210,11 +210,11 @@ jobs:
           path: kernel_workspace/android-kernel/out/arch/${{ env.ARCH }}/boot/${{ env.KERNEL_IMAGE_NAME }}
           if-no-files-found: error
 
-      - name: Upload AnyKernel3
+      - name: Upload flashable AnyKernel3 ZIP
         uses: actions/upload-artifact@v4
         with:
           name: AnyKernel3${{ env.LOCALVERSION }}${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
-          path: kernel_workspace/AnyKernel3/*
+          path: kernel_workspace/AnyKernel3-PICO-Neo3.zip
           if-no-files-found: error
 
       - name: Upload DTBO image
@@ -251,10 +251,10 @@ jobs:
         run: |
           mkdir -p release
           shopt -s nullglob
-          for dir in artifacts/AnyKernel3*/; do
-            name=$(basename "${dir%/}")
-            (cd "$dir" && zip -qr9 "${GITHUB_WORKSPACE}/release/${name}.zip" .)
-            echo "packed ${name}.zip"
+          for f in artifacts/AnyKernel3*/*.zip; do
+            [ -f "$f" ] || continue
+            cp "$f" release/
+            echo "copied $(basename "$f")"
           done
           for f in artifacts/*/Image* artifacts/*/boot.img artifacts/*/dtbo.img; do
             [ -f "$f" ] && cp "$f" release/
