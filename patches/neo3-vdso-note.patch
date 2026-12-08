@@ -1,0 +1,27 @@
+From 51da9dfb7f20911ae4e79e9b412a9c2d4c373d4b Mon Sep 17 00:00:00 2001
+From: Nick Desaulniers <ndesaulniers@google.com>
+Date: Wed, 25 Mar 2020 16:12:50 -0700
+Subject: [PATCH] elfnote: mark all .note sections SHF_ALLOC
+
+The arm64 vDSO emits .note.Linux twice: note.S uses ELFNOTE_START with
+SHF_ALLOC ("a"), while BUILD_SALT uses ELFNOTE with empty section flags.
+Clang's integrated assembler rejects the conflicting flags. Make the
+ELFNOTE assembler macro use SHF_ALLOC too, matching the C definition.
+
+Backport of upstream commit 51da9dfb7f20911ae4e79e9b412a9c2d4c373d4b.
+---
+ include/linux/elfnote.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/include/linux/elfnote.h b/include/linux/elfnote.h
+index f236f5b931b2..7fdd7f355b52 100644
+--- a/include/linux/elfnote.h
++++ b/include/linux/elfnote.h
+@@ -53,4 +53,4 @@
+ #define ELFNOTE(name, type, desc)		\
+-	ELFNOTE_START(name, type, "")		\
++	ELFNOTE_START(name, type, "a")		\
+ 		desc			;	\
+ 	ELFNOTE_END
+-- 
+2.39.5
