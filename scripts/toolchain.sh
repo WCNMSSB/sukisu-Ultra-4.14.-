@@ -51,6 +51,25 @@ clang_known_good() {
 setup_clang() {
 	rm -rf "$CLANG_DIR"; mkdir -p "$CLANG_DIR"
 
+	if is_true "${USE_SYSTEM_CLANG:-false}"; then
+		group "Using system LLVM 14 toolchain"
+		command -v clang-14 >/dev/null 2>&1 || die "clang-14 is missing; install the clang-14 package"
+		command -v ld.lld-14 >/dev/null 2>&1 || die "ld.lld-14 is missing; install the lld-14 package"
+		local clang_ver lld_ver clang_bin
+		clang_ver=$(clang-14 --version | head -n1)
+		lld_ver=$(ld.lld-14 --version | head -n1)
+		clang_bin=$(dirname "$(command -v clang-14)")
+		[[ "$clang_ver" == *"14.0.6"* ]] || die "expected Clang 14.0.6, found: ${clang_ver}"
+		[[ "$lld_ver" == *"14.0.6"* ]] || die "expected LLD 14.0.6, found: ${lld_ver}"
+		export_env CLANG_PATH "$clang_bin"
+		ok "clang ready: ${clang_ver}"
+		ok "lld ready: ${lld_ver}"
+		summary "| Compiler | \`${clang_ver}\` |"
+		summary "| Linker | \`${lld_ver}\` |"
+		endgroup
+		return 0
+	fi
+
 	if is_true "${USE_CUSTOM_CLANG:-false}"; then
 		group "Downloading custom Clang"
 		local src=${CUSTOM_CLANG_SOURCE:?CUSTOM_CLANG_SOURCE required}

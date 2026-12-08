@@ -1,0 +1,12 @@
+PICO Neo 3 / Linux 4.19.81 - LLVM 14 environment alignment
+
+Changes:
+- Pin the GitHub Actions runner to Ubuntu packages clang-14 and lld-14.
+- Require Clang 14.0.6 and LLD 14.0.6 at toolchain setup; fail early on a mismatch.
+- Use CLANG=clang-14, AS=clang-14, LD=ld.lld-14.
+- Use CLANG_TRIPLE=aarch64-linux-gnu- to avoid the vendor Makefile Android-target guard.
+- Keep AOSP GCC 4.9 cross-binutils for CROSS_COMPILE and CROSS_COMPILE_ARM32.
+- Remove the generated GNU assembler alias path so VDSO assembly uses Clang's integrated assembler.
+
+Important:
+The earlier local checks confirmed the Ubuntu Clang/LLD 14.0.6 tools and build configuration, but did not establish a completed Image build. This revision aligns Actions with that checked toolchain; it is not represented as a successful full kernel build. Re-run Actions and inspect the first compiler error if any remains.

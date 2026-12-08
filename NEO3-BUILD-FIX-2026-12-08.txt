@@ -1,4 +1,4 @@
-PICO Neo 3 build profile corrections
+PICO Neo 3 build profile corrections (superseded by NEO3-LLVM14-ENV-2026-12-08.txt)
 
 Target:
 - Kernel source: WCNMSSB/neo3-kernel, branch main
@@ -6,20 +6,15 @@ Target:
 - arch/arm64/configs/vendor/kona_defconfig
 - Output image: Image
 
-Changes:
-1. Both Neo 3 profile copies use the Neo 3 kernel source and vendor/kona_defconfig.
-2. Set CLANG_TRIPLE=aarch64-linux-gnu- to avoid passing an Android --target to
-   scripts/clang-android.sh. CROSS_COMPILE continues to use the AOSP
-   aarch64-linux-android- binutils prefix.
-3. Set AS=aarch64-linux-android-as and LD=ld.lld; do not force AS=clang for
-   this kernel's external-assembler VDSO path.
-4. Keep AOSP Clang r450784e and the ARM64/ARM32 GNU cross toolchains.
-5. Keep the existing KernelSU/SUSFS profile selections unchanged.
-6. Disable separate boot.img repacking until the source image header, firmware
-   build, and partition layout are verified against the target device.
-7. Keep the existing AnyKernel3 packaging configuration unchanged.
+The previous revision used external AOSP GNU as for the VDSO compile. The
+2026-12-08 Actions log showed that this assembler rejected Clang-generated
+.file directives in arch/arm64/kernel/vdso/vgettimeofday.o. That configuration
+is superseded by the LLVM 14.0.6 environment in the newer note.
 
-Validation:
-- Shell syntax and YAML syntax are checked separately.
-- This is a configuration correction, not a successful compile claim.
-- A full GitHub Actions build has not been run from this environment.
+The current profile uses system clang-14 / ld.lld-14, AS=clang-14,
+CLANG_TRIPLE=aarch64-linux-gnu-, and retains AOSP GCC cross-binutils for
+CROSS_COMPILE and CROSS_COMPILE_ARM32.
+
+A full successful Image build has not yet been demonstrated. The package is
+an environment correction for the next Actions run, not a claim of build
+success or a validated flashable image.

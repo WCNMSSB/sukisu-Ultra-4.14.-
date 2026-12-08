@@ -33,6 +33,8 @@ declare -A DEFAULTS=(
 	[CUSTOM_CMDS]=""
 
 	# Toolchain
+	[CLANG]="clang"
+	[USE_SYSTEM_CLANG]="false"
 	[USE_CUSTOM_CLANG]="false"
 	[CUSTOM_CLANG_SOURCE]=""
 	[CUSTOM_CLANG_BRANCH]=""

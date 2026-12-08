@@ -103,10 +103,8 @@ make_args() {
 	fi
 }
 
-# Linux 4.19 vendor trees often force Clang to use an external GNU assembler.
-# Keep the matching AOSP cross-binutils on PATH; otherwise Clang can fall back
-# to the host x86_64 /usr/bin/as and reject ARM64-only flags such as -EL.
-# The target triple must match the AOSP GCC prefix used by this profile.
+# Use the pinned system Clang 14 driver and its integrated assembler for VDSO.
+# The AOSP GCC toolchains remain available for cross-binutils used elsewhere.
 fix_host_dtc_yylloc() {
 	local lexer="${KERNEL_DIR}/scripts/dtc/dtc-lexer.l"
 	[ -f "$lexer" ] || return 0
@@ -121,27 +119,7 @@ build_kernel() {
 	export PATH="${CLANG_PATH:-}:${WORKSPACE}/gcc-64/bin:${WORKSPACE}/gcc-32/bin:${PATH}"
 	fix_host_dtc_yylloc
 
-	# Keep a GNU-triple alias available for vendor sub-makefiles that ignore
-	# the explicit AS=aarch64-linux-android-as setting.
-	local arm64_bin="${WORKSPACE}/gcc-64/bin"
-	local android_as="${arm64_bin}/aarch64-linux-android-as"
-	local gnu_as="${arm64_bin}/aarch64-linux-gnu-as"
-	if [ -x "$android_as" ]; then
-		# Create a missing alias, or refresh only a symlink we created earlier.
-		# Never overwrite a real assembler supplied by the toolchain.
-		if [ ! -e "$gnu_as" ] && [ ! -L "$gnu_as" ]; then
-			ln -s "$android_as" "$gnu_as"
-		elif [ -L "$gnu_as" ]; then
-			ln -sfn "$android_as" "$gnu_as"
-		fi
-		if [ -x "$gnu_as" ]; then
-			info "ARM64 GNU assembler: $(command -v aarch64-linux-gnu-as) -> $(readlink -f "$gnu_as")"
-		else
-			warn "ARM64 GNU assembler alias unavailable: $gnu_as"
-		fi
-	else
-		warn "AOSP ARM64 assembler not found at $android_as"
-	fi
+
 	export KBUILD_BUILD_HOST=${KBUILD_BUILD_HOST:-Github-Action}
 	export KBUILD_BUILD_USER=${KBUILD_BUILD_USER:-kernelsu-action}
 
@@ -159,10 +137,10 @@ build_kernel() {
 		info "using custom manager signature (size=${KSU_EXPECTED_SIZE})"
 	fi
 
-	local cc="clang" args
+	local cc="${CLANG:-clang}" args
 	args=$(make_args)
 	if is_true "${ENABLE_CCACHE:-true}" && command -v ccache >/dev/null; then
-		cc="ccache clang"
+		cc="ccache ${CLANG:-clang}"
 		export CCACHE_DIR="${CCACHE_DIR:-${WORKSPACE}/.ccache}"
 		info "ccache enabled (dir: ${CCACHE_DIR})"
 	fi
@@ -170,7 +148,7 @@ build_kernel() {
 	cd "$KERNEL_DIR"
 	info "make ${args} ${KERNEL_CONFIG}"
 	# shellcheck disable=SC2086
-	make -j"$(nproc --all)" CC=clang $args "${KERNEL_CONFIG}" \
+	make -j"$(nproc --all)" CC="${CLANG:-clang}" $args "${KERNEL_CONFIG}" \
 		|| die "defconfig generation failed"
 
 	info "make ${args} V=1 (verbose compile diagnostics)"
