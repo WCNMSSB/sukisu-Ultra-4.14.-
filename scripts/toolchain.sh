@@ -90,15 +90,13 @@ setup_clang() {
         [ -x "${clang_bin}/ld.lld" ] || die "LLVM archive is missing bin/ld.lld"
 
         local clang_ver lld_ver
-        clang_ver=$("${clang_bin}/clang" --version | head -n1)
-        lld_ver=$("${clang_bin}/ld.lld" --version | head -n1)
+        clang_ver=$("${clang_bin}/clang" --version | sed -n '1p')
+        lld_ver=$("${clang_bin}/ld.lld" --version | sed -n '1p')
         [[ "$clang_ver" == *"14.0.6"* ]] || die "expected Clang 14.0.6, found: ${clang_ver}"
         [[ "$lld_ver" == *"14.0.6"* ]] || die "expected LLD 14.0.6, found: ${lld_ver}"
 
         # These LLVM utilities are consumed by Kbuild and packaging/debug steps.
         local tool
-        # kernel.org's slim LLVM archive does not ship llvm-size or llvm-ranlib.
-        # Neither is required by this profile's Kbuild/tooling path.
         for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
             [ -x "${clang_bin}/${tool}" ] || die "LLVM 14.0.6 toolchain is incomplete: ${tool} is missing"
         done
