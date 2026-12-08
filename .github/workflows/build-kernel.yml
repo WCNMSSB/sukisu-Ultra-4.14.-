@@ -125,7 +125,7 @@ jobs:
       IN_EXTRA_DEFCONFIG: ${{ inputs.extra_defconfig }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Resolve configuration
         run: bash scripts/config.sh
@@ -154,19 +154,37 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update -qq
-          # Kept deliberately lean. The historical list here was copied from the
-          # full AOSP platform build docs and pulled in ~40 packages a kernel
-          # build never touches, several of which no longer exist on current
-          # Ubuntu (python2, lib32ncurses5-dev, ...).
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          # Host-side kernel build dependencies. LLVM is deliberately not
+          # installed from apt: Ubuntu 22.04 provides Clang 14.0.0, not 14.0.6.
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential ccache cpio curl device-tree-compiler flex \
-            git libelf-dev libssl-dev lz4 make python3 rsync unzip zip zstd \
-            libncurses-dev clang-14 lld-14
+            bc bison build-essential ca-certificates ccache cpio curl \
+            device-tree-compiler file flex git libelf-dev libicu70 \
+            libncurses-dev libssl-dev libtinfo6 libxml2 \
+            libzstd1 lz4 make openssl patch perl python3 python-is-python3 \
+            rsync unzip xz-utils zip zlib1g zstd
           mkdir -p "$WORKSPACE"
 
       - name: Set up toolchain
         run: bash scripts/toolchain.sh
+
+      - name: Verify complete toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="${CLANG_PATH}:${WORKSPACE}/gcc-64/bin:${WORKSPACE}/gcc-32/bin:${PATH}"
+          clang --version | head -n1 | grep -F '14.0.6'
+          ld.lld --version | grep -F '14.0.6'
+          # kernel.org's slim LLVM archive intentionally omits non-essential utilities such as llvm-size/llvm-ranlib.
+          for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
+            command -v "$tool" >/dev/null || { echo "Missing LLVM tool: $tool"; exit 1; }
+          done
+          for tool in aarch64-linux-android-gcc aarch64-linux-android-as aarch64-linux-android-ld arm-linux-androideabi-gcc arm-linux-androideabi-as arm-linux-androideabi-ld; do
+            command -v "$tool" >/dev/null || { echo "Missing cross tool: $tool"; exit 1; }
+          done
+          python3 --version
+          make --version | head -n1
+          git --version
 
       - name: Fetch kernel source
         run: bash scripts/source.sh
@@ -204,14 +222,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Upload kernel image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ env.KERNEL_IMAGE_NAME }}${{ env.LOCALVERSION }}${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
           path: kernel_workspace/android-kernel/out/arch/${{ env.ARCH }}/boot/${{ env.KERNEL_IMAGE_NAME }}
           if-no-files-found: error
 
       - name: Upload flashable AnyKernel3 ZIP
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: AnyKernel3${{ env.LOCALVERSION }}${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
           path: kernel_workspace/AnyKernel3-PICO-Neo3.zip
@@ -219,14 +237,14 @@ jobs:
 
       - name: Upload DTBO image
         if: env.CHECK_DTBO_IS_OK == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dtbo-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
           path: kernel_workspace/android-kernel/out/arch/${{ env.ARCH }}/boot/dtbo.img
 
       - name: Upload boot image
         if: env.MAKE_BOOT_IMAGE_IS_OK == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: boot${{ env.LOCALVERSION }}${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
           path: kernel_workspace/boot.img
@@ -242,7 +260,7 @@ jobs:
       contents: write
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
           merge-multiple: false
