@@ -7,19 +7,19 @@ Target:
 - Output image: Image
 
 Changes:
-1. All default config files now point to the Neo 3 kernel source and vendor/kona_defconfig.
-2. Removed AS=clang. The profile selects the matching AOSP GNU assembler
-   (aarch64-linux-android-as) and uses the matching CLANG_TRIPLE.
-3. Kept Clang r450784e and the ARM64/ARM32 GNU cross toolchains.
-4. Kept SukiSU-Ultra builtin, manual hook mode, and SUSFS.
-5. Disabled optional KPM post-processing and boot.img repacking for the first build.
-   The prior boot.img URL was not verified as the exact Neo 3 ROM/device image.
-6. Removed the generic Pixel 4 AnyKernel3 packaging path. The workflow uploads
-   the raw PICO Neo 3 Image artifact instead of presenting a Pixel 4 installer
-   as a Neo 3 package.
+1. Both Neo 3 profile copies use the Neo 3 kernel source and vendor/kona_defconfig.
+2. Set CLANG_TRIPLE=aarch64-linux-gnu- to avoid passing an Android --target to
+   scripts/clang-android.sh. CROSS_COMPILE continues to use the AOSP
+   aarch64-linux-android- binutils prefix.
+3. Set AS=aarch64-linux-android-as and LD=ld.lld; do not force AS=clang for
+   this kernel's external-assembler VDSO path.
+4. Keep AOSP Clang r450784e and the ARM64/ARM32 GNU cross toolchains.
+5. Keep the existing KernelSU/SUSFS profile selections unchanged.
+6. Disable separate boot.img repacking until the source image header, firmware
+   build, and partition layout are verified against the target device.
+7. Keep the existing AnyKernel3 packaging configuration unchanged.
 
 Validation:
-- Shell syntax and YAML structure are checked separately.
-- A full GitHub Actions kernel compile has NOT been run from this environment.
-  A successful build cannot be guaranteed until Actions compiles against the
-  live WCNMSSB/neo3-kernel main branch and the current upstream SukiSU/SUSFS refs.
+- Shell syntax and YAML syntax are checked separately.
+- This is a configuration correction, not a successful compile claim.
+- A full GitHub Actions build has not been run from this environment.
