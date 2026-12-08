@@ -1,0 +1,28 @@
+From 7e20e47c70f810d678d02941fa3c671209c4ca97 Mon Sep 17 00:00:00 2001
+From: OpenAI <noreply@openai.com>
+Date: Wed, 9 Dec 2026 07:00:00 +0800
+Subject: [PATCH] kbuild: respect LLVM_IAS in Linux 4.19.81
+
+The Neo 3 kernel Makefile unconditionally disables Clang's integrated
+assembler. Make that option conditional so LLVM_IAS=1 can enable it.
+This patch is applied only to the Actions workspace; the upstream
+source repository remains unchanged.
+
+---
+ Makefile | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -463,6 +463,8 @@ ifneq ($(GCC_TOOLCHAIN),)
+ CLANG_FLAGS	+= --gcc-toolchain=$(GCC_TOOLCHAIN)
+ endif
++ifneq ($(LLVM_IAS),1)
+ CLANG_FLAGS	+= -no-integrated-as
++endif
+ CLANG_FLAGS	+= -Werror=unknown-warning-option
+ KBUILD_CFLAGS	+= $(CLANG_FLAGS)
+ KBUILD_AFLAGS	+= $(CLANG_FLAGS)
+-- 
+2.39.5
