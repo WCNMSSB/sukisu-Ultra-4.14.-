@@ -65,6 +65,7 @@ neo3_local_patches_apply() {
                 ( cd "$KERNEL_DIR" && apply_patch "$patch_file" 1 ) \
                         || die "Failed to apply ${patch_name}"
         done
+neo3_productconfig_compat_apply
 
         ok "Neo3 local patches applied"
         endgroup
