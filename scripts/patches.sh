@@ -1,3 +1,4 @@
+
 #!/usr/bin/env bash
 # Kernel source patching: SUSFS, path_umount backport, hide_stuff, manual hooks.
 
@@ -65,7 +66,8 @@ neo3_local_patches_apply() {
                 ( cd "$KERNEL_DIR" && apply_patch "$patch_file" 1 ) \
                         || die "Failed to apply ${patch_name}"
         done
-neo3_productconfig_compat_apply
+
+        neo3_productconfig_compat_apply
 
         ok "Neo3 local patches applied"
         endgroup
@@ -134,15 +136,23 @@ susfs_apply() {
                 patch_to_apply="${WORKSPACE}/50_add_susfs_in_${branch}_no-kabi.patch"
                 python3 - "$kernel_patch" "$patch_to_apply" <<'PYBLOCK'
 from pathlib import Path
-import re, sys
+import re
+import sys
+
 src, dst = map(Path, sys.argv[1:])
 text = src.read_text()
 blocks = re.split(r'(?=^diff --git )', text, flags=re.M)
 kept = []
+
 for block in blocks:
-    if re.search(r'^diff --git a/include/linux/(?:mount|sched)\.h b/include/linux/(?:mount|sched)\.h$', block, re.M):
+    if re.search(
+        r'^diff --git a/include/linux/(?:mount|sched)\.h b/include/linux/(?:mount|sched)\.h$',
+        block,
+        re.M
+    ):
         continue
     kept.append(block)
+
 dst.write_text(''.join(kept))
 print(f"Created non-KABI SUSFS patch: {dst}")
 PYBLOCK
@@ -154,35 +164,115 @@ PYBLOCK
         if [ "$patch_to_apply" != "$kernel_patch" ]; then
                 python3 - "${KERNEL_DIR}" <<'PYBLOCK'
 from pathlib import Path
-import re, sys
+import re
+import sys
+
 root = Path(sys.argv[1])
 
 mount = root / 'include/linux/mount.h'
 text = mount.read_text()
+
 if 'susfs_mnt_id_backup' not in text:
     pattern = re.compile(r'(struct vfsmount\s*\{[\s\S]*?)(\tvoid \*data;)')
     match = pattern.search(text)
+
     if not match:
-        raise SystemExit('SUSFS Neo3 adaptation: vfsmount data member anchor not found')
-    addition = '#ifdef CONFIG_KSU_SUSFS\n\tu64 susfs_mnt_id_backup;\n#endif\n'
+        raise SystemExit(
+            'SUSFS Neo3 adaptation: vfsmount data member anchor not found'
+        )
+
+    addition = (
+        '#ifdef CONFIG_KSU_SUSFS\n'
+        '\tu64 susfs_mnt_id_backup;\n'
+        '#endif\n'
+    )
+
     text = text[:match.start(2)] + addition + text[match.start(2):]
     mount.write_text(text)
 
 sched = root / 'include/linux/sched.h'
 text = sched.read_text()
+
 if 'susfs_task_state' not in text or 'susfs_last_fake_mnt_id' not in text:
     marker = '\trandomized_struct_fields_end'
+
     if marker not in text:
-        raise SystemExit('SUSFS Neo3 adaptation: randomized_struct_fields_end anchor not found')
-    fields = ('#ifdef CONFIG_KSU_SUSFS\n'
-              '\tu64 susfs_task_state;\n'
-              '\tu64 susfs_last_fake_mnt_id;\n'
-              '#endif\n')
+        raise SystemExit(
+            'SUSFS Neo3 adaptation: randomized_struct_fields_end anchor not found'
+        )
+
+    fields = (
+        '#ifdef CONFIG_KSU_SUSFS\n'
+        '\tu64 susfs_task_state;\n'
+        '\tu64 susfs_last_fake_mnt_id;\n'
+        '#endif\n'
+    )
+
     text = text.replace(marker, fields + marker, 1)
     sched.write_text(text)
+
 print('Applied non-KABI SUSFS fields to vfsmount and task_struct')
 PYBLOCK
         fi
+
+        # Neo3: add missing inode KABI members required by SUSFS 1.4.2.
+        python3 - "${KERNEL_DIR}" <<'PYBLOCK'
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1])
+header = root / "include/linux/fs.h"
+
+if not header.is_file():
+    raise SystemExit(f"SUSFS Neo3 compatibility: missing {header}")
+
+text = header.read_text()
+
+match = re.search(r'\bstruct\s+inode\s*\{', text)
+if not match:
+    raise SystemExit("SUSFS Neo3 compatibility: struct inode not found")
+
+brace = text.find("{", match.start())
+depth = 0
+end = -1
+
+for i in range(brace, len(text)):
+    if text[i] == "{":
+        depth += 1
+    elif text[i] == "}":
+        depth -= 1
+        if depth == 0:
+            end = i
+            break
+
+if end < 0:
+    raise SystemExit(
+        "SUSFS Neo3 compatibility: struct inode closing brace not found"
+    )
+
+body = text[brace + 1:end]
+missing = []
+
+for name in ("android_kabi_reserved1", "android_kabi_reserved2"):
+    if not re.search(r'\b' + name + r'\b', body):
+        missing.append(name)
+
+if missing:
+    fields = "\n#ifdef CONFIG_KSU_SUSFS\n"
+
+    for name in missing:
+        fields += "\tu64 " + name + ";\n"
+
+    fields += "#endif\n"
+
+    text = text[:end].rstrip() + fields + text[end:]
+    header.write_text(text)
+
+    print("Added inode KABI members: " + ", ".join(missing))
+else:
+    print("inode KABI members already exist")
+PYBLOCK
 
         local ksu_dir="${KERNEL_DIR}/${KSU_DIR:-KernelSU}"
         local ksu_patch="${kp}/KernelSU/10_enable_susfs_for_ksu.patch"
@@ -217,10 +307,12 @@ PYBLOCK
 susfs_is_bundled() {
         local bundled=${KSU_SUSFS_BUNDLED_REFS:--} ref=${KSU_REF_RESOLVED:-}
         [ "$bundled" = "-" ] && return 1
+
         local r
         for r in $bundled; do
                 [ "$r" = "$ref" ] && return 0
         done
+
         local ksu_dir="${KERNEL_DIR}/${KSU_DIR:-KernelSU}"
         [ -d "$ksu_dir" ] && grep -rqs 'CONFIG_KSU_SUSFS\|config KSU_SUSFS' "${ksu_dir}/kernel/Kconfig" 2>/dev/null
 }
@@ -244,9 +336,11 @@ susfs_defconfig() {
                         KSU_SUSFS_SUS_SU | KSU_SUSFS_SUS_OVERLAYFS)
                                 kconf_disable "$defconfig" "CONFIG_${s}" ;;
                         *)
-                                kconf_enable "$defconfig" "CONFIG_${s}"; enabled=$((enabled + 1)) ;;
+                                kconf_enable "$defconfig" "CONFIG_${s}"
+                                enabled=$((enabled + 1)) ;;
                 esac
         done
+
         ok "enabled ${enabled} SUSFS options discovered from Kconfig"
         debug "SUSFS symbols: $(printf '%s ' $syms)"
 }
@@ -262,13 +356,16 @@ path_umount_apply() {
 
         if ver_ge "$kver" "5.9"; then
                 info "kernel ${kver} already provides path_umount() upstream; nothing to do"
-                endgroup; return 0
+                endgroup
+                return 0
         fi
+
         [ -f "$ns" ] || die "fs/namespace.c not found"
 
         if grep -q '^int path_umount\|^static int path_umount' "$ns"; then
                 info "path_umount() is already present in fs/namespace.c; nothing to do"
-                endgroup; return 0
+                endgroup
+                return 0
         fi
 
         local anchor='Now umount can handle mount points as well as block devices'
@@ -277,6 +374,7 @@ path_umount_apply() {
 
         local snippet
         snippet=$(mktemp)
+
         if ! grep -q 'static int can_umount' "$ns"; then
                 cat >>"$snippet" <<'EOF'
 static int can_umount(const struct path *path, int flags)
@@ -300,6 +398,7 @@ static int can_umount(const struct path *path, int flags)
 
 EOF
         fi
+
         cat >>"$snippet" <<'EOF'
 int path_umount(struct path *path, int flags)
 {
@@ -320,15 +419,18 @@ EOF
         local lineno
         lineno=$(grep -n "$anchor" "$ns" | head -n1 | cut -d: -f1)
         local start=$lineno
+
         while [ "$start" -gt 1 ] && ! sed -n "${start}p" "$ns" | grep -q '/\*'; do
                 start=$((start - 1))
         done
 
         local tmp
         tmp=$(mktemp)
+
         head -n "$((start - 1))" "$ns" >"$tmp"
         cat "$snippet" >>"$tmp"
         tail -n "+${start}" "$ns" >>"$tmp"
+
         mv "$tmp" "$ns"
         rm -f "$snippet"
 
@@ -344,19 +446,28 @@ SUKISU_PATCH_REPO=${SUKISU_PATCH_REPO:-https://github.com/ShirkNeko/SukiSU_patch
 
 sukisu_patch_dir() {
         local dir="${WORKSPACE}/SukiSU_patch"
+
         if [ ! -d "$dir" ]; then
                 retry 3 git clone -q --depth=1 "$SUKISU_PATCH_REPO" "$dir" \
                         || die "failed to clone ${SUKISU_PATCH_REPO}"
         fi
+
         printf '%s' "$dir"
 }
 
 hide_stuff_apply() {
         group "Applying hide_stuff"
+
         local dir patch
         dir=$(sukisu_patch_dir)
         patch="${dir}/69_hide_stuff.patch"
-        [ -f "$patch" ] || { warn "69_hide_stuff.patch not found in the patch repo; skipping"; endgroup; return 0; }
+
+        [ -f "$patch" ] || {
+                warn "69_hide_stuff.patch not found in the patch repo; skipping"
+                endgroup
+                return 0
+        }
+
         ( cd "$KERNEL_DIR" && apply_patch "$patch" 1 ) || warn "hide_stuff did not apply cleanly; continuing"
         endgroup
 }
@@ -369,11 +480,17 @@ hooks_patch_apply() {
 
         if [ "$variant" = "resukisu" ]; then
                 local dir="${WORKSPACE}/ReSukiSU_Patches"
+
                 [ -d "$dir" ] || retry 3 git clone -q --depth=1 \
                         https://github.com/ReSukiSU/ReSukiSU_Patches.git "$dir" || true
+
                 local p="${dir}/scope-minimized/kernel-${kver}.patch"
+
                 if [ -f "$p" ]; then
-                        ( cd "$KERNEL_DIR" && apply_patch "$p" 1 ) && { endgroup; return 0; }
+                        ( cd "$KERNEL_DIR" && apply_patch "$p" 1 ) && {
+                                endgroup
+                                return 0
+                        }
                 else
                         info "ReSukiSU ships no scope-minimized patch for kernel ${kver}"
                 fi
@@ -382,9 +499,14 @@ hooks_patch_apply() {
         if [ "$variant" = "sukisu-ultra" ]; then
                 local dir p
                 dir=$(sukisu_patch_dir)
+
                 for p in "${dir}/${kver}/"*hook*.patch "${dir}/hooks/syscall_hooks.patch"; do
                         [ -f "$p" ] || continue
-                        if ( cd "$KERNEL_DIR" && apply_patch "$p" 1 ); then endgroup; return 0; fi
+
+                        if ( cd "$KERNEL_DIR" && apply_patch "$p" 1 ); then
+                                endgroup
+                                return 0
+                        fi
                 done
         fi
 
@@ -395,13 +517,16 @@ hooks_patch_apply() {
 
 sukisu_414_compat_apply() {
         [ "${KSU_VARIANT:-none}" = "sukisu-ultra" ] || return 0
+
         local kver ksu_dir
         kver=$(kernel_version "$KERNEL_DIR") || return 0
         [ "$kver" = "4.14" ] || return 0
+
         ksu_dir="${KERNEL_DIR}/${KSU_DIR:-KernelSU}/kernel"
         [ -d "$ksu_dir" ] || die "SukiSU kernel directory missing: ${ksu_dir}"
 
         group "Applying SukiSU Linux 4.14 compatibility fixes"
+
         python3 - "$ksu_dir" "$KERNEL_DIR" <<'PY'
 from pathlib import Path
 import sys
@@ -417,10 +542,12 @@ allowlist.write_text(text)
 ksud = root / "runtime" / "ksud.c"
 lines = ksud.read_text().splitlines()
 fixed = []
+
 calls = {
     "ksu_selinux_hide_handle_post_fs_data();",
     "ksu_selinux_hide_handle_second_stage();",
 }
+
 for line in lines:
     if line.strip() in calls:
         fixed.extend([
@@ -430,6 +557,7 @@ for line in lines:
         ])
     else:
         fixed.append(line)
+
 ksud.write_text("\n".join(fixed) + "\n")
 
 event = root / "sulog" / "event.c"
@@ -442,35 +570,47 @@ event.write_text(text)
 
 reboot = kernel_root / "kernel" / "reboot.c"
 text = reboot.read_text()
+
 declaration = """#ifdef CONFIG_KSU
 extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
                                  void __user **arg);
 #endif
 """
+
 if "extern int ksu_handle_sys_reboot" not in text:
     anchor = "static DEFINE_MUTEX(reboot_mutex);\n"
+
     if anchor not in text:
         raise SystemExit("SukiSU 4.14: reboot mutex anchor not found")
+
     text = text.replace(anchor, anchor + "\n" + declaration, 1)
 
 call = "\tksu_handle_sys_reboot(magic1, magic2, cmd, &arg);"
+
 if call not in text:
     syscall = text.find("SYSCALL_DEFINE4(reboot")
+
     if syscall < 0:
         raise SystemExit("SukiSU 4.14: reboot syscall not found")
+
     before, body = text[:syscall], text[syscall:]
     anchor = "\tint ret = 0;\n"
+
     if anchor not in body:
         raise SystemExit("SukiSU 4.14: reboot syscall body anchor not found")
+
     hook = """
 #ifdef CONFIG_KSU
         ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
 #endif
 """
+
     body = body.replace(anchor, anchor + hook, 1)
     text = before + body
+
 reboot.write_text(text)
 PY
+
         ok "SukiSU Linux 4.14 compatibility fixes applied"
         endgroup
 }
@@ -480,17 +620,25 @@ PY
 kpm_patch_image() {
         local image=$1
         group "Applying KPM (patch_linux)"
+
         local dir tool
         dir=$(sukisu_patch_dir)
         tool="${dir}/kpm/patch_linux"
+
         [ -f "$tool" ] || die "kpm/patch_linux not found in ${SUKISU_PATCH_REPO}"
+
         chmod +x "$tool"
+
         ( cd "$(dirname "$image")" && "$tool" "$(basename "$image")" ) \
                 || die "patch_linux failed"
+
         local out
         out="$(dirname "$image")/oImage"
+
         [ -f "$out" ] || die "patch_linux did not produce oImage"
+
         mv -f "$out" "$image"
+
         ok "KPM applied to $(basename "$image")"
         summary "| KPM | applied |"
         endgroup
@@ -500,11 +648,21 @@ kpm_patch_image() {
 
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
         case "${1:-all}" in
-                susfs)        susfs_apply ;;
-                path_umount)  path_umount_apply ;;
-                hide_stuff)   hide_stuff_apply ;;
-                hooks)        hooks_patch_apply ;;
-                kpm)          kpm_patch_image "$2" ;;
+                susfs)
+                        susfs_apply
+                        ;;
+                path_umount)
+                        path_umount_apply
+                        ;;
+                hide_stuff)
+                        hide_stuff_apply
+                        ;;
+                hooks)
+                        hooks_patch_apply
+                        ;;
+                kpm)
+                        kpm_patch_image "$2"
+                        ;;
                 all)
                         # Apply Neo3 toolchain compatibility patches first.
                         neo3_local_patches_apply
@@ -529,6 +687,8 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
                                 hide_stuff_apply
                         fi
                         ;;
-                *) die "unknown patch step '$1'" ;;
+                *)
+                        die "unknown patch step '$1'"
+                        ;;
         esac
 fi
