@@ -13,37 +13,55 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # ============================================================ Neo3 patches
 
 neo3_productconfig_compat_apply() {
-        local file="${KERNEL_DIR}/security/selinux/avc.c"
-
-        [ -f "$file" ] || die "SELinux avc.c not found"
-
-        python3 - "$file" <<'PY'
+        python3 - "${KERNEL_DIR}" <<'PY'
 from pathlib import Path
 import re
 import sys
 
-path = Path(sys.argv[1])
-text = path.read_text()
+root = Path(sys.argv[1])
 
 pattern = re.compile(
-    r'(?m)^[ \t]*#[ \t]*include[ \t]*[<"]config/ProductConfig\.h[>"][ \t]*(?://.*)?$'
+    r'(?m)^([ \t]*)#[ \t]*include[ \t]*'
+    r'[<"]config/ProductConfig\.h[>"][ \t]*(?://.*|/\*.*?\*/[ \t]*)?$'
 )
 
-replacement = """#if defined(__has_include)
-#  if __has_include(<config/ProductConfig.h>)
-#    include <config/ProductConfig.h>
-#  endif
-#else
-#  include <config/ProductConfig.h>
-#endif"""
+replacement = (
+    "#if defined(__has_include)\n"
+    "#  if __has_include(<config/ProductConfig.h>)\n"
+    "#    include <config/ProductConfig.h>\n"
+    "#  endif\n"
+    "#else\n"
+    "#  include <config/ProductConfig.h>\n"
+    "#endif"
+)
 
-if pattern.search(text):
-    text = pattern.sub(replacement, text, count=1)
-elif '#  if __has_include(<config/ProductConfig.h>)' not in text:
-    raise SystemExit("ProductConfig compatibility: include anchor not found")
+skip_dirs = {".git", "out", "build", ".repo"}
+changed = []
 
-path.write_text(text)
-print("ProductConfig.h optional include compatibility applied")
+for path in root.rglob("*"):
+    if not path.is_file() or path.suffix not in {".c", ".h"}:
+        continue
+
+    if any(part in skip_dirs for part in path.relative_to(root).parts):
+        continue
+
+    try:
+        text = path.read_text()
+    except (UnicodeDecodeError, OSError):
+        continue
+
+    updated, count = pattern.subn(replacement, text)
+
+    if count:
+        path.write_text(updated)
+        changed.append(str(path.relative_to(root)))
+
+if not changed:
+    print("No unguarded ProductConfig.h includes found")
+else:
+    print("ProductConfig.h compatibility applied to:")
+    for name in changed:
+        print("  " + name)
 PY
 }
 
