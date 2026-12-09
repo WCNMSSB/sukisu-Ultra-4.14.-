@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 # Kernel source patching: SUSFS, path_umount backport, hide_stuff, manual hooks.
 
@@ -233,7 +232,7 @@ print('Applied non-KABI SUSFS fields to vfsmount and task_struct')
 PYBLOCK
         fi
 
-        # Neo3: add missing inode KABI members required by SUSFS 1.4.2.
+        # Neo3: add missing inode and super_block KABI members required by SUSFS.
         python3 - "${KERNEL_DIR}" <<'PYBLOCK'
 from pathlib import Path
 import re
@@ -247,36 +246,46 @@ if not header.is_file():
 
 text = header.read_text()
 
-match = re.search(r'\bstruct\s+inode\s*\{', text)
-if not match:
-    raise SystemExit("SUSFS Neo3 compatibility: struct inode not found")
 
-brace = text.find("{", match.start())
-depth = 0
-end = -1
-
-for i in range(brace, len(text)):
-    if text[i] == "{":
-        depth += 1
-    elif text[i] == "}":
-        depth -= 1
-        if depth == 0:
-            end = i
-            break
-
-if end < 0:
-    raise SystemExit(
-        "SUSFS Neo3 compatibility: struct inode closing brace not found"
+def add_struct_fields(source, struct_name, field_names):
+    match = re.search(
+        r'\bstruct\s+' + re.escape(struct_name) + r'\s*\{',
+        source
     )
 
-body = text[brace + 1:end]
-missing = []
+    if not match:
+        raise SystemExit(
+            f"SUSFS Neo3 compatibility: struct {struct_name} not found"
+        )
 
-for name in ("android_kabi_reserved1", "android_kabi_reserved2"):
-    if not re.search(r'\b' + name + r'\b', body):
-        missing.append(name)
+    brace = source.find("{", match.start())
+    depth = 0
+    end = -1
 
-if missing:
+    for i in range(brace, len(source)):
+        if source[i] == "{":
+            depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+
+    if end < 0:
+        raise SystemExit(
+            f"SUSFS Neo3 compatibility: struct {struct_name} closing brace not found"
+        )
+
+    body = source[brace + 1:end]
+    missing = [
+        name for name in field_names
+        if not re.search(r'\b' + re.escape(name) + r'\b', body)
+    ]
+
+    if not missing:
+        print(f"{struct_name}: all required fields already exist")
+        return source
+
     fields = "\n#ifdef CONFIG_KSU_SUSFS\n"
 
     for name in missing:
@@ -284,12 +293,36 @@ if missing:
 
     fields += "#endif\n"
 
-    text = text[:end].rstrip() + fields + text[end:]
-    header.write_text(text)
+    source = source[:end].rstrip() + fields + source[end:]
 
-    print("Added inode KABI members: " + ", ".join(missing))
-else:
-    print("inode KABI members already exist")
+    print(
+        f"{struct_name}: added " + ", ".join(missing)
+    )
+
+    return source
+
+
+text = add_struct_fields(
+    text,
+    "inode",
+    [
+        "android_kabi_reserved1",
+        "android_kabi_reserved2",
+    ],
+)
+
+text = add_struct_fields(
+    text,
+    "super_block",
+    [
+        "android_kabi_reserved1",
+        "android_kabi_reserved2",
+        "android_kabi_reserved3",
+    ],
+)
+
+header.write_text(text)
+print("SUSFS Neo3 KABI compatibility completed")
 PYBLOCK
 
         local ksu_dir="${KERNEL_DIR}/${KSU_DIR:-KernelSU}"
@@ -533,6 +566,8 @@ hooks_patch_apply() {
         endgroup
 }
 
+# ========================================================== SukiSU compatibility
+
 sukisu_414_compat_apply() {
         [ "${KSU_VARIANT:-none}" = "sukisu-ultra" ] || return 0
 
@@ -633,6 +668,64 @@ PY
         endgroup
 }
 
+# Linux 4.19 does not provide linux/static_call.h.
+# Keep the include available only on kernels that provide the API.
+sukisu_static_call_compat_apply() {
+        [ "${KSU_VARIANT:-none}" = "sukisu-ultra" ] || return 0
+
+        local kver
+        kver=$(kernel_version "$KERNEL_DIR") || return 0
+        [ "$kver" = "4.19" ] || return 0
+
+        group "Applying SukiSU Linux 4.19 static_call compatibility"
+
+        python3 - "${KERNEL_DIR}" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1])
+header = root / "drivers/kernelsu/kernel_includes.h"
+
+if not header.is_file():
+    raise SystemExit(
+        f"SukiSU 4.19 compatibility: missing {header}"
+    )
+
+text = header.read_text()
+
+# Ensure LINUX_VERSION_CODE and KERNEL_VERSION are available.
+if not re.search(r'(?m)^[ \t]*#[ \t]*include[ \t]*[<"]linux/version\.h[>"]', text):
+    text = '#include <linux/version.h>\n' + text
+
+pattern = re.compile(
+    r'(?m)^([ \t]*)#[ \t]*include[ \t]*'
+    r'[<"]linux/static_call\.h[>"][ \t]*(?://.*)?$'
+)
+
+replacement = (
+    r'\1#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n'
+    r'\1# include <linux/static_call.h>\n'
+    r'\1#endif'
+)
+
+updated, count = pattern.subn(replacement, text)
+
+if count:
+    header.write_text(updated)
+    print(f"Guarded static_call.h include in {header}")
+elif re.search(r'linux/static_call\.h', text):
+    print("static_call.h include already guarded; no change")
+else:
+    raise SystemExit(
+        "SukiSU 4.19 compatibility: static_call.h include not found"
+    )
+PY
+
+        ok "SukiSU Linux 4.19 static_call compatibility applied"
+        endgroup
+}
+
 # ======================================================================== KPM
 
 kpm_patch_image() {
@@ -696,6 +789,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
                         fi
 
                         sukisu_414_compat_apply
+                        sukisu_static_call_compat_apply
 
                         if is_true "${ENABLE_SUSFS:-false}"; then
                                 susfs_apply
