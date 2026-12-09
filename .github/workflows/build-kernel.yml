@@ -9,7 +9,7 @@ on:
       config:
         description: "Config file to build (path, relative to the repo root)"
         required: false
-        default: "config-neo3.env"
+        default: "config-neo3-buildpass.env.txt"
         type: string
       # "config" on the options below means "use whatever the config file says".
       # It is the default so that running the form without touching anything
@@ -76,7 +76,7 @@ on:
 
   workflow_call:
     inputs:
-      config:          { required: false, default: "config-neo3.env", type: string }
+      config:          { required: false, default: "config-neo3-buildpass.env.txt", type: string }
       ksu_variant:     { required: false, default: "config",     type: string }
       ksu_ref:         { required: false, default: "",           type: string }
       hook_mode:       { required: false, default: "config",     type: string }
@@ -130,6 +130,33 @@ jobs:
       - name: Resolve configuration
         run: bash scripts/config.sh
 
+      # Fail before downloading/building anything if a stale Actions input
+      # overrides the known-good Neo3 compile-first profile.
+      - name: Validate Neo3 compile-first profile
+        if: inputs.config == 'config-neo3-buildpass.env.txt'
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "${CONFIG_ENV:-}" == "config-neo3-buildpass.env.txt" ]] || fail "Wrong CONFIG_ENV: ${CONFIG_ENV:-unset}"
+          [[ "${KSU_VARIANT:-}" == "sukisu-ultra" ]] || fail "KSU_VARIANT must be sukisu-ultra"
+          [[ "${KSU_REF:-}" == "builtin" ]] || fail "KSU_REF must be builtin"
+          [[ "${KSU_HOOK_MODE:-}" == "manual" ]] || fail "KSU_HOOK_MODE must be manual"
+          [[ "${ENABLE_SUSFS:-}" == "false" ]] || fail "SUSFS must remain disabled until the 4.19.81 SukiSU builtin API is matched"
+          [[ " ${EXTRA_DEFCONFIG:-} " == *" CONFIG_KSU_SUSFS=n "* ]] || fail "EXTRA_DEFCONFIG must explicitly set CONFIG_KSU_SUSFS=n"
+          [[ " ${EXTRA_DEFCONFIG:-} " == *" CONFIG_EXT4_FS=y "* ]] || fail "CONFIG_EXT4_FS=y is required by SukiSU Kconfig"
+          [[ "${ENABLE_PATH_UMOUNT:-}" == "true" ]] || fail "ENABLE_PATH_UMOUNT must be true"
+          [[ "${ENABLE_KPM:-}" == "true" ]] || fail "ENABLE_KPM must be true"
+          [[ "${ADD_KPROBES_CONFIG:-}" == "true" ]] || fail "ADD_KPROBES_CONFIG must be true for SukiSU Kconfig dependencies"
+          [[ "${ADD_OVERLAYFS_CONFIG:-}" == "true" ]] || fail "ADD_OVERLAYFS_CONFIG must be true for module mounts"
+          [[ "${DISABLE_LTO:-}" == "true" ]] || fail "DISABLE_LTO must be true for the conservative 4.19 build profile"
+          [[ "${BUILD_BOOT_IMG:-}" == "false" ]] || fail "BUILD_BOOT_IMG must be false until a verified Neo3 donor boot.img is supplied"
+          [[ "${KERNEL_SOURCE:-}" == "https://github.com/WCNMSSB/WCNMSSBKernel-neo3" ]] || fail "Unexpected kernel source"
+          [[ "${KERNEL_CONFIG:-}" == "vendor/kona_defconfig" ]] || fail "Unexpected kernel defconfig"
+          [[ "${KERNEL_IMAGE_NAME:-}" == "Image" ]] || fail "Unexpected kernel image name"
+          [[ "${CLANG_VERSION:-}" == "14.0.6" ]] || fail "LLVM 14.0.6 is required by the Neo3 patch set"
+          echo "[+] Neo3 build profile validated"
+
       - name: Free up disk space
         if: env.REMOVE_UNUSED_PACKAGES == 'true'
         uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
@@ -144,8 +171,8 @@ jobs:
 
       - name: Add swap space
         run: |
-          # LTO links are memory-hungry and the runner has 16GB; a swap file is
-          # cheaper and more predictable than an unpinned third-party action.
+          # Older ARM64 vendor kernels can create high transient memory use
+          # during parallel compilation and final linking; keep a safety margin.
           sudo fallocate -l 8G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
@@ -195,7 +222,28 @@ jobs:
 
       - name: Apply kernel patches
         run: |
+          set -euo pipefail
+          # patches.sh owns the ordered, idempotent Neo3 patch sequence:
+          # Makefile LLVM_IAS -> ELFNOTE SHF_ALLOC -> AES literal-pool fix.
+          # Do not re-apply an individual patch here.
+          for patch_file in \
+            patches/neo3-llvm-ias.patch \
+            patches/neo3-vdso-note.patch \
+            patches/neo3-aes-ias.patch; do
+            test -s "$patch_file" || { echo "Missing required patch: $patch_file"; exit 1; }
+          done
           bash scripts/patches.sh all
+
+          echo "Verifying the three Neo3 compatibility patches:"
+          grep -n -A2 -B2 'LLVM_IAS' "$KERNEL_DIR/Makefile"
+          grep -F 'ELFNOTE_START(name, type, "a")' "$KERNEL_DIR/include/linux/elfnote.h"
+          grep -F 'ldr' "$KERNEL_DIR/arch/arm64/crypto/aes-modes.S" | grep -F '.Laddends'
+          grep -F '.Laddends:' "$KERNEL_DIR/arch/arm64/crypto/aes-modes.S"
+
+      - name: Fix Neo3 Linux 4.19 KPM and ARM64 weak symbols
+        if: env.KSU_VARIANT == 'sukisu-ultra' && contains(env.KERNEL_SOURCE, 'WCNMSSBKernel-neo3')
+        shell: bash
+        run: bash scripts/neo3-compat-fixes.sh
 
       - name: Set up ccache
         if: env.ENABLE_CCACHE == 'true'
