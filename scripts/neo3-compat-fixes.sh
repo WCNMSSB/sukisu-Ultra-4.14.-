@@ -74,10 +74,14 @@ for symbol in ("memcpy", "memmove", "memset"):
     elif len(matches) == 0 and re.search(rf"(?m)^[ \t]*WEAK\({symbol}\)[ \t]*$", content):
         print(f"[=] ARM64 {symbol} weak-symbol fix already present")
     else:
+        weak_pattern = re.compile(
+            r"(?m)^[ \t]*WEAK\(" + re.escape(symbol) + r"\)[ \t]*$"
+        )
+        weak_count = len(weak_pattern.findall(content))
         raise SystemExit(
             f"::error::ARM64 {symbol} patch anchor mismatch in {rel}: "
             f"found {len(matches)} legacy weak/ENTRY blocks and "
-            f"{len(re.findall(rf'(?m)^[ \\t]*WEAK\\({symbol}\\)[ \\t]*$', content))} WEAK() declarations. "
+            f"{weak_count} WEAK() declarations. "
             "No files were changed."
         )
     asm_updates.append((path, content))
