@@ -11,6 +11,41 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 # ============================================================ Neo3 patches
 
+neo3_productconfig_compat_apply() {
+        local file="${KERNEL_DIR}/security/selinux/avc.c"
+
+        [ -f "$file" ] || die "SELinux avc.c not found"
+
+        python3 - "$file" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+
+pattern = re.compile(
+    r'(?m)^[ \t]*#[ \t]*include[ \t]*[<"]config/ProductConfig\.h[>"][ \t]*(?://.*)?$'
+)
+
+replacement = """#if defined(__has_include)
+#  if __has_include(<config/ProductConfig.h>)
+#    include <config/ProductConfig.h>
+#  endif
+#else
+#  include <config/ProductConfig.h>
+#endif"""
+
+if pattern.search(text):
+    text = pattern.sub(replacement, text, count=1)
+elif '#  if __has_include(<config/ProductConfig.h>)' not in text:
+    raise SystemExit("ProductConfig compatibility: include anchor not found")
+
+path.write_text(text)
+print("ProductConfig.h optional include compatibility applied")
+PY
+}
+
 neo3_local_patches_apply() {
         group "Applying Neo3 local compatibility patches"
 
