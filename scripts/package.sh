@@ -41,8 +41,7 @@ make_anykernel3() {
 	[ -f "${AK3}/anykernel.sh" ] || die "AnyKernel3 template is missing anykernel.sh"
 	[ -f "${AK3}/META-INF/com/google/android/update-binary" ] || die "AnyKernel3 installer metadata is missing"
 
-	# Device guard and partition auto-detection. The official PICO boot.img
-	# is used for the separate boot.img artifact; AK3 preserves the live ramdisk.
+	# Device guard and partition auto-detection. AK3 preserves the stock ramdisk bytes.
 	python3 - "${AK3}/anykernel.sh" <<'PYAK'
 from pathlib import Path
 import re, sys
@@ -54,7 +53,7 @@ def set_line(pattern, replacement, label):
     if n != 1:
         raise SystemExit(f"could not set {label} in anykernel.sh (matches={n})")
     s = ns
-set_line(r'^kernel\.string=.*$', 'kernel.string=PICO Neo 3 Linux 4.19.81', 'kernel.string')
+set_line(r'^kernel\.string=.*$', 'kernel.string=PICO Neo 3 WCNMSSBKernel-neo3', 'kernel.string')
 set_line(r'^do\.devicecheck=.*$', 'do.devicecheck=1', 'do.devicecheck')
 set_line(r'^device\.name1=.*$', 'device.name1=PICOA7H10', 'device.name1')
 for i in range(2, 10):
@@ -62,7 +61,15 @@ for i in range(2, 10):
 set_line(r'^BLOCK=.*$', 'BLOCK=auto;', 'BLOCK')
 set_line(r'^IS_SLOT_DEVICE=.*$', 'IS_SLOT_DEVICE=auto;', 'IS_SLOT_DEVICE')
 # Remove the upstream Nexus example ramdisk edits; keep the generic boot flow.
-s = re.sub(r'^# init\.rc$.*?^write_boot;\s*$', 'write_boot;\\n', s, count=1, flags=re.M|re.S)
+# Keep the stock ramdisk compressed bytes untouched; only replace the kernel Image.
+s, n = re.subn(r"(?m)^dump_boot;\s*(?:#.*)?$", "split_boot;", s, count=1)
+if n != 1:
+    raise SystemExit("could not replace dump_boot with split_boot in anykernel.sh")
+s, n = re.subn(r"(?ms)^# init\.rc\s*$.*?^write_boot;\s*(?:#.*)?$", "flash_boot;\n", s, count=1)
+if n != 1:
+    raise SystemExit("could not remove upstream ramdisk edits and select flash_boot")
+if re.search(r"init\.tuna|fstab\.tuna|omap_hsmmc", s, re.I):
+    raise SystemExit("foreign OMAP/Tuna ramdisk edits remain in AnyKernel script")
 p.write_text(s)
 PYAK
 
