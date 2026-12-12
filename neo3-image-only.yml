@@ -1,0 +1,79 @@
+name: PICO Neo 3 Image Build Baseline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      WORKSPACE: ${{ github.workspace }}/kernel_workspace
+      CONFIG_ENV: config-neo3-buildpass.env
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Verify source and vendor baselines
+        run: |
+          set -euo pipefail
+          test -s boot.img
+          test -s dtbo.img
+          test -s vendor/lib/modules/modules.dep
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bc bison build-essential ca-certificates ccache cpio curl device-tree-compiler file flex git libelf-dev libncurses-dev libssl-dev libtinfo6 libxml2 lz4 make openssl patch perl python3 python-is-python3 rsync unzip xz-utils zip zlib1g zstd
+
+      - name: Clone PICO source and vendor baseline
+        run: |
+          mkdir -p "$WORKSPACE"
+          git clone --depth 1 --branch main https://github.com/WCNMSSB/WCNMSSBKernel-neo3.git "$WORKSPACE/android-kernel"
+          cp -a vendor vendor-staging
+
+      - name: Prepare KernelSU
+        run: |
+          cd "$WORKSPACE/android-kernel"
+          git clone --depth 1 --branch builtin https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          grep -q 'CONFIG_KSU' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+
+      - name: Build with original defconfig
+        run: |
+          cd "$WORKSPACE/android-kernel"
+          export ARCH=arm64
+          export LLVM_IAS=1
+          cp arch/arm64/configs/vendor/kona_defconfig arch/arm64/configs/vendor/kona_defconfig.orig
+          python3 - <<-'PY'
+          from pathlib import Path
+          import re
+          p = Path('arch/arm64/configs/vendor/kona_defconfig')
+          text = p.read_text()
+          keys = ('KSU','LOCALVERSION_AUTO','KSU_SUSFS','EXT4_FS','MODULES','MODVERSIONS','KPROBES','HAVE_KPROBES','KPROBE_EVENTS','OVERLAY_FS','KALLSYMS','KALLSYMS_ALL','LTO','LTO_CLANG','LTO_CLANG_FULL','LTO_CLANG_THIN','THINLTO','LTO_NONE')
+          text = '\n'.join(line for line in text.splitlines() if not line.startswith(('CONFIG_' + k + '=' for k in keys)))
+          text += '\nCONFIG_KSU=y\nCONFIG_LOCALVERSION_AUTO=n\nCONFIG_KSU_SUSFS=n\nCONFIG_EXT4_FS=y\nCONFIG_MODULES=y\nCONFIG_MODVERSIONS=y\nCONFIG_KPROBES=y\nCONFIG_HAVE_KPROBES=y\nCONFIG_KPROBE_EVENTS=y\nCONFIG_OVERLAY_FS=y\nCONFIG_KALLSYMS=y\nCONFIG_KALLSYMS_ALL=y\nCONFIG_LTO=n\nCONFIG_LTO_CLANG=n\nCONFIG_LTO_CLANG_FULL=n\nCONFIG_LTO_CLANG_THIN=n\nCONFIG_THINLTO=n\nCONFIG_LTO_NONE=y\n'
+          p.write_text(text)
+          PY
+          make O=out ARCH=arm64 CC=clang LLVM_IAS=1 vendor/kona_defconfig
+          make O=out ARCH=arm64 CC=clang LLVM_IAS=1 -j"$(nproc)" V=1
+
+      - name: Verify Image
+        run: |
+          test -s "$WORKSPACE/android-kernel/out/arch/arm64/boot/Image"
+          file "$WORKSPACE/android-kernel/out/arch/arm64/boot/Image"
+          cp "$WORKSPACE/android-kernel/out/arch/arm64/boot/Image" "$WORKSPACE/Image"
+          cp "$WORKSPACE/android-kernel/.config" "$WORKSPACE/.config"
+          cp "$WORKSPACE/android-kernel/arch/arm64/configs/vendor/kona_defconfig" "$WORKSPACE/kona_defconfig.modified"
+
+      - name: Upload first-pass artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PICO-Neo3-Image-Only
+          if-no-files-found: error
+          path: |
+            kernel_workspace/Image
+            kernel_workspace/.config
+            kernel_workspace/kona_defconfig.modified
