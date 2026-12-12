@@ -31,7 +31,7 @@ jobs:
       - name: Clone PICO source and vendor baseline
         run: |
           mkdir -p "$WORKSPACE"
-          git clone --depth 1 --branch main https://github.com/WCNMSSB/neo3-kernel.git "$WORKSPACE/android-kernel"
+          git clone --depth 1 --branch main https://github.com/WCNMSSB/WCNMSSBKernel-neo3.git "$WORKSPACE/android-kernel"
           cp -a vendor vendor-staging
 
       - name: Prepare KernelSU
