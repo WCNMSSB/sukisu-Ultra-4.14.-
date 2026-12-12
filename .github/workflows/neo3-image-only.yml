@@ -16,12 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
-      - name: Verify source and vendor baselines
+      - name: Verify source baseline
         run: |
           set -euo pipefail
-          test -s boot.img
-          test -s dtbo.img
-          test -s vendor/lib/modules/modules.dep
+          test -f Makefile
+          test -f arch/arm64/configs/vendor/kona_defconfig
+          test -f drivers/char/pvr_ipd.c
+          test -f drivers/char/pvr_cam_temp.c
 
       - name: Install dependencies
         run: |
@@ -32,7 +33,6 @@ jobs:
         run: |
           mkdir -p "$WORKSPACE"
           git clone --depth 1 --branch main https://github.com/WCNMSSB/WCNMSSBKernel-neo3.git "$WORKSPACE/android-kernel"
-          cp -a vendor vendor-staging
 
       - name: Prepare KernelSU
         run: |
