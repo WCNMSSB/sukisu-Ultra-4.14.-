@@ -16,23 +16,20 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
-      - name: Verify source baseline
+      - name: Clone PICO source and verify baseline
         run: |
           set -euo pipefail
-          test -f Makefile
-          test -f arch/arm64/configs/vendor/kona_defconfig
-          test -f drivers/char/pvr_ipd.c
-          test -f drivers/char/pvr_cam_temp.c
+          mkdir -p "$WORKSPACE"
+          git clone --depth 1 --branch main https://github.com/WCNMSSB/WCNMSSBKernel-neo3.git "$WORKSPACE/android-kernel"
+          test -f "$WORKSPACE/android-kernel/Makefile"
+          test -f "$WORKSPACE/android-kernel/arch/arm64/configs/vendor/kona_defconfig"
+          test -f "$WORKSPACE/android-kernel/drivers/char/pvr_ipd.c"
+          test -f "$WORKSPACE/android-kernel/drivers/char/pvr_cam_temp.c"
 
       - name: Install dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends bc bison build-essential ca-certificates ccache cpio curl device-tree-compiler file flex git libelf-dev libncurses-dev libssl-dev libtinfo6 libxml2 lz4 make openssl patch perl python3 python-is-python3 rsync unzip xz-utils zip zlib1g zstd
-
-      - name: Clone PICO source and vendor baseline
-        run: |
-          mkdir -p "$WORKSPACE"
-          git clone --depth 1 --branch main https://github.com/WCNMSSB/WCNMSSBKernel-neo3.git "$WORKSPACE/android-kernel"
 
       - name: Prepare KernelSU
         run: |
