@@ -50,7 +50,8 @@ jobs:
           p = Path('arch/arm64/configs/vendor/kona_defconfig')
           text = p.read_text()
           keys = ('KSU','LOCALVERSION_AUTO','KSU_SUSFS','EXT4_FS','MODULES','MODVERSIONS','KPROBES','HAVE_KPROBES','KPROBE_EVENTS','OVERLAY_FS','KALLSYMS','KALLSYMS_ALL','LTO','LTO_CLANG','LTO_CLANG_FULL','LTO_CLANG_THIN','THINLTO','LTO_NONE')
-          text = '\n'.join(line for line in text.splitlines() if not line.startswith(('CONFIG_' + k + '=' for k in keys)))
+          prefixes = tuple('CONFIG_' + k + '=' for k in keys)
+          text = '\n'.join(line for line in text.splitlines() if not line.startswith(prefixes))
           text += '\nCONFIG_KSU=y\nCONFIG_LOCALVERSION_AUTO=n\nCONFIG_KSU_SUSFS=n\nCONFIG_EXT4_FS=y\nCONFIG_MODULES=y\nCONFIG_MODVERSIONS=y\nCONFIG_KPROBES=y\nCONFIG_HAVE_KPROBES=y\nCONFIG_KPROBE_EVENTS=y\nCONFIG_OVERLAY_FS=y\nCONFIG_KALLSYMS=y\nCONFIG_KALLSYMS_ALL=y\nCONFIG_LTO=n\nCONFIG_LTO_CLANG=n\nCONFIG_LTO_CLANG_FULL=n\nCONFIG_LTO_CLANG_THIN=n\nCONFIG_THINLTO=n\nCONFIG_LTO_NONE=y\n'
           p.write_text(text)
           PY
